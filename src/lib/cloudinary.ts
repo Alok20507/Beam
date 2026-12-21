@@ -47,12 +47,20 @@ export function parseCloudinaryPath(filePath: string) {
   return { resourceType, publicId, secureUrl };
 }
 
-export async function uploadToCloudinary(file: File): Promise<string> {
+export function formatCloudinaryPath(resourceType: string, publicId: string, secureUrl: string) {
+  return `${PREFIX}${resourceType}:${publicId}|${secureUrl}`;
+}
+
+export function createUploadSignature() {
   const { cloudName, apiKey, apiSecret } = getConfig();
   const timestamp = String(Math.floor(Date.now() / 1000));
   const folder = (process.env.CLOUDINARY_FOLDER || "beam").trim();
-  const paramsToSign = { folder, timestamp };
-  const signature = signParams(paramsToSign, apiSecret);
+  const signature = signParams({ folder, timestamp }, apiSecret);
+  return { cloudName, apiKey, timestamp, folder, signature };
+}
+
+export async function uploadToCloudinary(file: File): Promise<string> {
+  const { cloudName, apiKey, timestamp, folder, signature } = createUploadSignature();
 
   const form = new FormData();
   form.append("file", file, file.name || "file");
@@ -76,7 +84,7 @@ export async function uploadToCloudinary(file: File): Promise<string> {
     resource_type: string;
     secure_url: string;
   };
-  return `${PREFIX}${data.resource_type}:${data.public_id}|${data.secure_url}`;
+  return formatCloudinaryPath(data.resource_type, data.public_id, data.secure_url);
 }
 
 export async function deleteFromCloudinary(filePath: string): Promise<void> {

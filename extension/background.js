@@ -183,7 +183,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === "login") {
     (async () => {
       try {
-        const user = await signIn(msg.manualEmail);
+        const user = await signIn(msg.manualEmail, { switchAccount: Boolean(msg.switchAccount) });
         if (!user.username) {
           notify("login:ok", "Signed in to Beam", "Click the Beam icon to pick your username.");
         }

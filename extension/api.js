@@ -34,9 +34,19 @@ export async function api(path, opts = {}) {
   return data;
 }
 
-export async function signIn(manualEmail) {
+export async function signIn(manualEmail, opts = {}) {
   let body;
   if (GOOGLE) {
+    if (opts.switchAccount) {
+      try {
+        const old = await chrome.identity.getAuthToken({ interactive: false });
+        const oldToken = typeof old === "string" ? old : old && old.token;
+        if (oldToken) await chrome.identity.removeCachedAuthToken({ token: oldToken });
+        if (chrome.identity.clearAllCachedAuthTokens) {
+          await new Promise((resolve) => chrome.identity.clearAllCachedAuthTokens(resolve));
+        }
+      } catch {}
+    }
     const r = await chrome.identity.getAuthToken({ interactive: true });
     const accessToken = typeof r === "string" ? r : r && r.token;
     if (!accessToken) throw new Error("Google sign-in was cancelled");
@@ -60,6 +70,51 @@ export async function signIn(manualEmail) {
   await chrome.storage.local.set({ token: res.token, user: res.user, cursor: -1, reqCount: -1 });
   chrome.runtime.sendMessage({ type: "wake" }).catch(() => {});
   return res.user;
+}
+
+export async function uploadFileDirect(toUserId, file, text) {
+  const sig = await api("/shares/sign", {
+    method: "POST",
+    body: { toUserId, size: file.size },
+  });
+  if (!sig.direct) {
+    const fd = new FormData();
+    fd.set("toUserId", toUserId);
+    if (text) fd.set("text", text);
+    fd.set("file", file, file.name);
+    return api("/shares", { method: "POST", form: fd });
+  }
+  const fd = new FormData();
+  fd.append("file", file, file.name || "file");
+  fd.append("api_key", sig.apiKey);
+  fd.append("timestamp", sig.timestamp);
+  fd.append("folder", sig.folder);
+  fd.append("signature", sig.signature);
+
+  const up = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(sig.cloudName)}/auto/upload`, {
+    method: "POST",
+    body: fd,
+  });
+  if (!up.ok) {
+    const errData = await up.json().catch(() => ({}));
+    throw new Error((errData.error && errData.error.message) || "Upload failed");
+  }
+  const data = await up.json();
+  return api("/shares", {
+    method: "POST",
+    body: {
+      toUserId,
+      text: text || "",
+      cloudinary: {
+        publicId: data.public_id,
+        resourceType: data.resource_type,
+        secureUrl: data.secure_url,
+        fileName: file.name || "file",
+        mimeType: file.type || "application/octet-stream",
+        size: file.size,
+      },
+    },
+  });
 }
 
 export async function signOut() {

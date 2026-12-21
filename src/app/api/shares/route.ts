@@ -5,7 +5,7 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { shares } from "@/db/schema";
 import { areFriends, authenticate, fail, json, rateLimit } from "@/lib/server";
-import { isCloudinaryConfigured, uploadToCloudinary } from "@/lib/cloudinary";
+import { formatCloudinaryPath, isCloudinaryConfigured, uploadToCloudinary } from "@/lib/cloudinary";
 import { MAX_FILE_BYTES, serializeShares, UPLOAD_DIR } from "@/lib/shares";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +28,49 @@ export async function POST(req: Request) {
   const me = await authenticate(req);
   if (!me) return fail("Unauthorized", 401);
   if (!rateLimit(`share:${me.id}`, 120, 60_000)) return fail("Slow down a bit", 429);
+
+  const ct = req.headers.get("content-type") || "";
+  if (ct.includes("application/json")) {
+    const body = (await req.json().catch(() => ({}))) as {
+      toUserId?: string;
+      text?: string;
+      cloudinary?: {
+        publicId?: string;
+        resourceType?: string;
+        secureUrl?: string;
+        fileName?: string;
+        mimeType?: string;
+        size?: number;
+      };
+    };
+    const toUserId = String(body.toUserId || "");
+    if (!toUserId) return fail("Pick a friend first");
+    if (!(await areFriends(me.id, toUserId))) return fail("You can only send to friends", 403);
+
+    const c = body.cloudinary;
+    if (!c || !c.publicId || !c.secureUrl || !/^https:\/\/res\.cloudinary\.com\//.test(c.secureUrl)) {
+      return fail("Invalid upload metadata", 400);
+    }
+    const size = Math.max(0, Number(c.size || 0));
+    if (size > MAX_FILE_BYTES) return fail("Files are limited to 25 MB", 413);
+    const resourceType = c.resourceType === "image" || c.resourceType === "video" ? c.resourceType : "raw";
+    const row = (
+      await db
+        .insert(shares)
+        .values({
+          fromUserId: me.id,
+          toUserId,
+          kind: "file",
+          text: (body.text || "").trim().slice(0, 500) || null,
+          fileName: (c.fileName || "file").slice(0, 200),
+          mimeType: c.mimeType || "application/octet-stream",
+          size,
+          filePath: formatCloudinaryPath(resourceType, c.publicId, c.secureUrl),
+        })
+        .returning()
+    )[0];
+    return json({ share: (await serializeShares([row]))[0] });
+  }
 
   let form: FormData;
   try {

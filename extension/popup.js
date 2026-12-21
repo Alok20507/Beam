@@ -1,4 +1,4 @@
-import { api, signIn, signOut, API_BASE, GOOGLE } from "./api.js";
+import { api, signOut, uploadFileDirect, API_BASE, GOOGLE } from "./api.js";
 import { h, icon, avatar, toast, timeAgo, fmtSize, copyImageBlob, saveBlob, sig, host } from "./ui.js";
 
 const $ = (s) => document.querySelector(s);
@@ -90,8 +90,14 @@ function setupLogin() {
   $("#login-note").textContent = GOOGLE
     ? "Signed in with the Google account in this Chrome."
     : "Uses the Google account you're signed in to in Chrome.";
-  btn.onclick = async () => {
+  const switchBtn = $("#btn-switch");
+  if (switchBtn) {
+    switchBtn.classList.toggle("hidden", !GOOGLE);
+    switchBtn.onclick = () => runLogin(true);
+  }
+  async function runLogin(switchAccount = false) {
     btn.disabled = true;
+    if (switchBtn) switchBtn.disabled = true;
     btn.textContent = "Signing in…";
     $("#login-err").textContent = "";
     try {
@@ -100,6 +106,7 @@ function setupLogin() {
       const res = await chrome.runtime.sendMessage({
         type: "login",
         manualEmail: $("#manual-email").value,
+        switchAccount,
       });
       if (!res || !res.ok) {
         const e = new Error((res && res.error) || "Sign-in failed");
@@ -113,9 +120,11 @@ function setupLogin() {
       $("#login-err").textContent = e.message;
     } finally {
       btn.disabled = false;
+      if (switchBtn) switchBtn.disabled = false;
       btn.textContent = GOOGLE ? "Continue with Google" : "Continue with your Chrome account";
     }
-  };
+  }
+  btn.onclick = () => runLogin(false);
 
   // username
   const inp = $("#username-input");
@@ -172,6 +181,8 @@ function setupMain() {
 function setTab(t) {
   S.tab = t;
   for (const b of document.querySelectorAll(".tabbar button")) b.classList.toggle("on", b.dataset.tab === t);
+  $("#top-avatar").style.outline = t === "me" ? "2px solid var(--fg)" : "none";
+  $("#top-avatar").style.outlineOffset = "2px";
   for (const id of ["send", "inbox", "friends", "me"]) $("#tab-" + id).classList.toggle("hidden", id !== t);
   if (t === "inbox") {
     renderInbox();
@@ -275,10 +286,13 @@ function friendName() {
 
 async function postShare({ text, file }) {
   if (!S.to) throw new Error("Pick a friend first");
+  if (file) {
+    await uploadFileDirect(S.to, file, text);
+    return;
+  }
   const fd = new FormData();
   fd.set("toUserId", S.to);
   if (text) fd.set("text", text);
-  if (file) fd.set("file", file, file.name);
   await api("/shares", { method: "POST", form: fd });
 }
 
