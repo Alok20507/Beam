@@ -148,7 +148,11 @@ export default function Home() {
       </section>
 
       <footer className="border-t border-black/5 py-10 text-center text-sm text-[#86868b]">
-        Beam · Made for sharing fast.
+        <span>Beam · Made for sharing fast.</span>
+        <span className="mx-2">·</span>
+        <a href="/privacy" className="hover:text-black">Privacy</a>
+        <span className="mx-2">·</span>
+        <a href="/terms" className="hover:text-black">Terms</a>
       </footer>
     </main>
   );
