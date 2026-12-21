@@ -83,7 +83,7 @@ async function loop() {
         since: String(st.cursor ?? -1),
         reqCount: String(st.reqCount ?? -1),
         seenCalls: seen.join(","),
-        wait: "20",
+        wait: "0",
       });
       let data;
       try {
@@ -135,7 +135,8 @@ async function loop() {
       if (tick++ % 6 === 0) refreshMenus(false);
 
       const elapsed = Date.now() - started;
-      if (elapsed < 1000) await sleep(1000 - elapsed);
+      const interval = 5000;
+      if (elapsed < interval) await sleep(interval - elapsed);
     }
   } finally {
     clearInterval(keepAlive);

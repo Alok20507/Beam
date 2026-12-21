@@ -62,11 +62,20 @@ async function boot() {
   }
 }
 
+function suggestUsername(user) {
+  const base = ((user && user.email ? user.email.split("@")[0] : "") || (user && user.name) || "user")
+    .toLowerCase()
+    .replace(/[^a-z0-9_.]/g, "")
+    .slice(0, 18);
+  return base.length >= 3 ? base : "beam_" + (base || "user");
+}
+
 function enter() {
   if (!S.user.username) {
     show("v-username");
     const inp = $("#username-input");
-    setTimeout(() => inp.focus(), 50);
+    $("#username-err").textContent = "";
+    if (!inp.value) inp.value = suggestUsername(S.user);
     return;
   }
   show("v-main");
@@ -110,24 +119,19 @@ function setupLogin() {
 
   // username
   const inp = $("#username-input");
-  const wrap = $("#username-wrap");
-  if (wrap) wrap.addEventListener("click", () => inp.focus());
   inp.oninput = () => {
-    const cleaned = inp.value.toLowerCase().replace(/[^a-z0-9_.]/g, "");
-    if (cleaned !== inp.value) {
-      const pos = inp.selectionStart;
-      inp.value = cleaned;
-      if (pos != null) inp.setSelectionRange(Math.max(0, pos - 1), Math.max(0, pos - 1));
-    }
-    const ok = /^[a-z0-9_.]{3,20}$/.test(inp.value);
+    const cleaned = inp.value.trim().replace(/^@/, "").toLowerCase();
+    const ok = /^[a-z0-9_.]{3,20}$/.test(cleaned);
     $("#username-hint").textContent = ok ? "Looks good" : "3–20 letters, numbers, . or _";
   };
   const save = async () => {
     $("#username-err").textContent = "";
+    const cleaned = inp.value.trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_.]/g, "");
+    inp.value = cleaned;
     const saveBtn = $("#btn-username");
     saveBtn.disabled = true;
     try {
-      const { user } = await api("/me", { method: "PATCH", body: { username: inp.value } });
+      const { user } = await api("/me", { method: "PATCH", body: { username: cleaned } });
       S.user = user;
       await chrome.storage.local.set({ user });
       chrome.runtime.sendMessage({ type: "wake" }).catch(() => {});

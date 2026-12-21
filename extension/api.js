@@ -71,6 +71,9 @@ export async function signOut() {
       const r = await chrome.identity.getAuthToken({ interactive: false });
       const t = typeof r === "string" ? r : r && r.token;
       if (t) await chrome.identity.removeCachedAuthToken({ token: t });
+      if (chrome.identity.clearAllCachedAuthTokens) {
+        await new Promise((resolve) => chrome.identity.clearAllCachedAuthTokens(resolve));
+      }
     } catch {}
   }
   await chrome.storage.local.remove(["token", "user", "cursor", "reqCount", "activeFriend"]);
