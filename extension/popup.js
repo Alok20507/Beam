@@ -1282,13 +1282,6 @@ function setupMe() {
       }
     });
   }
-  const ntest = $("#notif-test");
-  if (ntest) {
-    ntest.onclick = () => {
-      chrome.runtime.sendMessage({ type: "test-notification" }).catch(() => {});
-      toast("Test alert sent");
-    };
-  }
   $("#btn-check-update").onclick = async () => {
     const btn = $("#btn-check-update");
     btn.disabled = true;

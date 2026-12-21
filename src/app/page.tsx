@@ -43,7 +43,7 @@ export default function Home() {
             <img src="/icon.png" alt="Beam" width={22} height={22} className="h-[22px] w-[22px] rounded-[6px]" />
             <span>Beam</span>
             <span className="hidden rounded-full bg-[#f5f5f7] px-2 py-0.5 text-[11px] font-medium text-[#6e6e73] sm:inline">
-              v1.0.5
+              v1.0.6
             </span>
           </a>
           <div className="flex items-center gap-3 sm:gap-6 text-[#6e6e73]">
@@ -85,19 +85,78 @@ export default function Home() {
           Free · Private · Install in under a minute · In-app update alerts
         </p>
 
-        {/* Responsive dark-mode chat preview mock */}
-        <div className="mt-12 flex justify-center sm:mt-16">
+        {/* 3-screen responsive extension preview */}
+        <div className="mt-12 grid place-items-center gap-6 sm:mt-16 lg:grid-cols-3 lg:items-stretch">
+          {/* Preview 1: Chats List */}
           <div className="mock text-left">
+            <div className="flex items-center justify-between px-4 pb-2 pt-3.5">
+              <span className="flex items-center gap-2 text-base font-bold tracking-tight">
+                <img src="/icon.png" alt="Beam" width={18} height={18} className="h-[18px] w-[18px] rounded-[5px]" />
+                Beam
+              </span>
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-[#24242a] text-[10px] font-semibold">
+                ME
+              </span>
+            </div>
+            <div className="flex-1 px-3 pb-3 pt-1">
+              <div className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-widest text-[#98989f]">
+                Chats
+              </div>
+              <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#16161a]">
+                {[
+                  { i: "SA", n: "Sara", p: "Just shared the Figma link", t: "4:24 PM", u: 2, on: true },
+                  { i: "JO", n: "Jonas", p: "You: Sent deck.pdf", t: "2:10 PM", u: 0, on: true },
+                  { i: "MA", n: "Maya", p: "Let's hop on a screen share", t: "Yesterday", u: 0, on: false },
+                ].map((c, idx) => (
+                  <div
+                    key={c.n}
+                    className={`flex items-center gap-2.5 px-3 py-2.5 ${idx ? "border-t border-white/10" : ""}`}
+                  >
+                    <span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#24242a] text-[11px] font-semibold">
+                      {c.i}
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#16161a] ${
+                          c.on ? "bg-[#30d158]" : "bg-[#6e6e73]"
+                        }`}
+                      />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="truncate text-[13px] font-semibold">{c.n}</span>
+                        <span className="shrink-0 text-[10px] text-[#98989f]">{c.t}</span>
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2">
+                        <span className="truncate text-[11.5px] text-[#98989f]">{c.p}</span>
+                        {c.u > 0 ? (
+                          <span className="grid h-4 min-w-[16px] shrink-0 place-items-center rounded-full bg-[#ff3b30] px-1 text-[9.5px] font-bold text-white">
+                            {c.u}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-3 border-t border-white/10 px-2 py-2 text-center text-[10px] text-[#98989f]">
+              <span className="font-semibold text-white">Chats</span>
+              <span>Shared</span>
+              <span>Friends</span>
+            </div>
+          </div>
+
+          {/* Preview 2: Simple Chit-Chat */}
+          <div className="mock text-left lg:scale-[1.04]">
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
               <div className="flex items-center gap-2.5">
                 <span className="text-sm text-[#98989f]">‹</span>
-                <span className="relative grid h-8 w-8 place-items-center rounded-full bg-[#24242a] text-[11px] font-semibold">
-                  AK
+                <span className="relative grid h-8 w-8 place-items-center rounded-full bg-[#24242a] text-[10.5px] font-semibold">
+                  SA
                   <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#08080a] bg-[#30d158]" />
                 </span>
                 <div>
-                  <div className="text-sm font-semibold leading-tight">Alok</div>
-                  <div className="text-[11px] text-[#98989f]">Online · @alok</div>
+                  <div className="text-[13px] font-semibold leading-tight">Sara</div>
+                  <div className="text-[10.5px] text-[#98989f]">Online · @sara</div>
                 </div>
               </div>
               <span className="grid h-7 w-7 place-items-center rounded-full bg-white/5 text-[11px] text-[#98989f]">
@@ -105,53 +164,106 @@ export default function Home() {
               </span>
             </div>
 
-            <div className="space-y-2.5 px-3.5 py-4 text-[13px]">
-              <div className="mx-auto w-fit rounded-full bg-[#16161a] px-2.5 py-0.5 text-[10px] font-semibold text-[#98989f]">
+            <div className="flex-1 space-y-2 px-3 py-3.5 text-[12px]">
+              <div className="mx-auto w-fit rounded-full bg-[#16161a] px-2.5 py-0.5 text-[9.5px] font-semibold text-[#98989f]">
                 Today
               </div>
-              <div className="flex flex-col items-end">
-                <div className="rounded-[18px] rounded-br-[5px] bg-white px-3 py-1.5 font-medium text-[#08080a]">
-                  Sent the chemistry notes 📄
+              <div className="flex flex-col items-start">
+                <div className="rounded-[16px] rounded-bl-[5px] border border-white/10 bg-[#16161a] px-3 py-1.5">
+                  Hey! Did you get the link?
                 </div>
-                <span className="mt-0.5 px-1 text-[10px] text-[#98989f]">4:21 PM ✓</span>
+                <span className="mt-0.5 px-1 text-[9.5px] text-[#98989f]">4:21 PM</span>
+              </div>
+              <div className="flex flex-col items-end">
+                <div className="rounded-[16px] rounded-br-[5px] bg-white px-3 py-1.5 font-medium text-[#08080a]">
+                  Yep, sending the preview now
+                </div>
+                <span className="mt-0.5 px-1 text-[9.5px] text-[#98989f]">4:22 PM ✓</span>
               </div>
               <div className="flex flex-col items-start">
-                <div className="w-[85%] rounded-[16px] rounded-bl-[5px] border border-white/10 bg-[#16161a] p-2">
-                  <div className="flex items-center gap-2 rounded-xl bg-white/5 px-2.5 py-2">
+                <div className="w-[88%] rounded-[15px] rounded-bl-[5px] border border-white/10 bg-[#16161a] p-1.5">
+                  <div className="flex items-center gap-2 rounded-xl bg-white/5 px-2.5 py-1.5">
                     <span className="text-xs opacity-70">🔗</span>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-semibold">pw.live</div>
-                      <div className="truncate text-[10px] text-[#98989f]">https://www.pw.live/study-v2/notes</div>
+                      <div className="truncate text-[11.5px] font-semibold">figma.com</div>
+                      <div className="truncate text-[9.5px] text-[#98989f]">https://figma.com/file/launch</div>
                     </div>
                     <span className="text-[10px] opacity-60">↗</span>
                   </div>
                 </div>
-                <span className="mt-0.5 px-1 text-[10px] text-[#98989f]">4:24 PM</span>
+                <span className="mt-0.5 px-1 text-[9.5px] text-[#98989f]">4:24 PM</span>
               </div>
               <div className="flex flex-col items-end">
-                <div className="rounded-[18px] rounded-br-[5px] bg-white px-3 py-1.5 font-medium text-[#08080a]">
-                  Got it instantly!
+                <div className="rounded-[16px] rounded-br-[5px] bg-white px-3 py-1.5 font-medium text-[#08080a]">
+                  Looks super clean!
                 </div>
-                <span className="mt-0.5 px-1 text-[10px] text-[#98989f]">4:25 PM ✓</span>
+                <span className="mt-0.5 px-1 text-[9.5px] text-[#98989f]">4:25 PM ✓</span>
               </div>
             </div>
 
-            <div className="border-t border-white/10 px-3 pb-3 pt-2.5">
-              <div className="mb-2 flex gap-1.5 text-[10.5px] font-medium">
+            <div className="border-t border-white/10 px-3 pb-3 pt-2">
+              <div className="mb-2 flex gap-1.5 text-[10px] font-medium">
                 {["Clipboard", "This tab", "File"].map((label) => (
-                  <span key={label} className="rounded-full bg-[#16161a] px-2.5 py-1 text-[#f5f5f7]">
+                  <span key={label} className="rounded-full bg-[#16161a] px-2.5 py-0.5 text-[#f5f5f7]">
                     {label}
                   </span>
                 ))}
               </div>
               <div className="flex items-center gap-2">
-                <div className="flex-1 truncate rounded-full border border-white/10 bg-[#16161a] px-3.5 py-2 text-xs text-[#98989f]">
-                  Message, link, or paste screenshot…
+                <div className="flex-1 truncate rounded-full border border-white/10 bg-[#16161a] px-3 py-1.5 text-[11.5px] text-[#98989f]">
+                  Message or paste screenshot…
                 </div>
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-sm font-bold text-black">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white text-xs font-bold text-black">
                   ↑
                 </span>
               </div>
+            </div>
+          </div>
+
+          {/* Preview 3: Shared Vault */}
+          <div className="mock text-left">
+            <div className="flex items-center justify-between px-4 pb-2 pt-3.5">
+              <span className="flex items-center gap-2 text-base font-bold tracking-tight">
+                <img src="/icon.png" alt="Beam" width={18} height={18} className="h-[18px] w-[18px] rounded-[5px]" />
+                Beam
+              </span>
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-[#24242a] text-[10px] font-semibold">
+                ME
+              </span>
+            </div>
+            <div className="flex-1 px-3 pb-3 pt-1">
+              <div className="mb-3 grid grid-cols-3 rounded-xl bg-[#16161a] p-0.5 text-center text-[11px] font-medium text-[#98989f]">
+                <span className="rounded-[9px] bg-[#24242a] py-1 font-semibold text-white">All</span>
+                <span className="py-1">Files</span>
+                <span className="py-1">Links</span>
+              </div>
+              <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#16161a]">
+                {[
+                  { ic: "📄", t: "launch-deck.pdf", m: "To @jonas · 2.4 MB · Today" },
+                  { ic: "🔗", t: "figma.com", m: "@sara · Today, 4:24 PM" },
+                  { ic: "🖼", t: "mockup-final.png", m: "@maya · 840 KB · Yesterday" },
+                  { ic: "🔗", t: "github.com", m: "To @sara · Dec 20" },
+                ].map((item, idx) => (
+                  <div
+                    key={item.t}
+                    className={`flex items-center gap-2.5 px-3 py-2.5 ${idx ? "border-t border-white/10" : ""}`}
+                  >
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#24242a] text-sm">
+                      {item.ic}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[12px] font-semibold">{item.t}</div>
+                      <div className="truncate text-[10px] text-[#98989f]">{item.m}</div>
+                    </div>
+                    <span className="text-[11px] text-[#98989f]">↗</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-3 border-t border-white/10 px-2 py-2 text-center text-[10px] text-[#98989f]">
+              <span>Chats</span>
+              <span className="font-semibold text-white">Shared</span>
+              <span>Friends</span>
             </div>
           </div>
         </div>
@@ -222,7 +334,7 @@ export default function Home() {
               href="/api/extension/download"
               className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 font-semibold text-black hover:opacity-85 sm:w-auto"
             >
-              Download beam-extension.zip (v1.0.5)
+              Download beam-extension.zip (v1.0.6)
             </a>
             <p className="mt-4 text-xs sm:text-sm text-[#98989f]">
               Send the same zip to your friends — works identically on Mac, Windows, and Linux.
@@ -233,7 +345,7 @@ export default function Home() {
 
       <footer className="border-t border-black/5 px-4 py-10 text-center text-xs sm:text-sm text-[#86868b]">
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-          <span>Beam v1.0.5 · Made for sharing fast.</span>
+          <span>Beam v1.0.6 · Made for sharing fast.</span>
           <span className="hidden sm:inline">·</span>
           <a href="/privacy" className="hover:text-black">Privacy</a>
           <span>·</span>

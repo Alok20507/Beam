@@ -11,6 +11,6 @@ export async function GET(req: Request) {
     version,
     downloadUrl: `${origin}/api/extension/download`,
     pageUrl: origin,
-    notes: "Fixed Copy button, screen-share ended message, OAuth fallback, username input, Delete for me / everyone, Shared delete button, and responsive website.",
+    notes: "Cleaned up Profile notifications row and added 3-screen extension showcase on the website.",
   });
 }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Beam",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Send screens, files, links and clipboard to your friends instantly. Windows, Mac, Linux.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAk83xqeWyqridjOwPYtLKiEK7DJNF7bfkDVDyRwhwqtABgbTxCGLKR8SxXEIZQ8BLSetDwmfa+pd+10kErhuQJ43R+qEDwLnFHw0QGAJ/fhd7+N+DTsP9P9NHpqXZPYjLR4vRe5ts/vv421ghZN5jwIWGTv03P9mDUoXFxUp+gNVNxdsN0IjB229Mj/36b/cDp/hsmA0/YEKY1EhuvEhsb9M02WCAzMiWZnwZi5KxFsQQJCuiGsZjrhnxnb/zvGz/NiH7JxvrPnz6pL01MV6zmhjMXI3sWSV6zJ8P/jYbwFNl3Uq5xNE4KIEt2SU+C+7U1GkMOs8MatKD0bsa/6S9cQIDAQAB",
   "minimum_chrome_version": "116",
