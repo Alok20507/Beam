@@ -24,7 +24,6 @@
     <p class="sub">Send screens, files, links and clipboard to a friend. Instantly.</p>
     <input id="manual-email" class="field hidden" type="email" placeholder="you@gmail.com" style="margin-bottom:10px" />
     <button id="btn-login" class="btn lg block"></button>
-    <button id="btn-switch" class="btn ghost sm" style="margin-top:8px">Switch Google account</button>
     <div id="login-err" class="err"></div>
     <p class="small" id="login-note"></p>
   </section>
@@ -55,7 +54,7 @@
           <p>Add a friend by name or 4-digit code to start sharing.</p>
           <button class="btn" id="go-friends">Add a friend</button>
         </div>
-        <div id="composer">
+        <div id="composer" class="hidden">
           <div class="section-title" style="margin-top:6px">To</div>
           <div id="chips" class="chips"></div>
           <div class="composer">

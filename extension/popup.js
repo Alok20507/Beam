@@ -33,10 +33,11 @@ async function boot() {
   $("#a-screen").append(icon("screen", 22), "Screen");
 
   setupLogin();
-  const { token, user: cachedUser } = await chrome.storage.local.get(["token", "user"]);
+  const { token, user: cachedUser, cachedFriends } = await chrome.storage.local.get(["token", "user", "cachedFriends"]);
   if (!token) return show("v-login");
 
   // Render immediately from cache so opening the popup feels instant
+  if (Array.isArray(cachedFriends)) S.friends = cachedFriends;
   if (cachedUser) {
     S.user = cachedUser;
     enter();
@@ -90,14 +91,8 @@ function setupLogin() {
   $("#login-note").textContent = GOOGLE
     ? "Signed in with the Google account in this Chrome."
     : "Uses the Google account you're signed in to in Chrome.";
-  const switchBtn = $("#btn-switch");
-  if (switchBtn) {
-    switchBtn.classList.toggle("hidden", !GOOGLE);
-    switchBtn.onclick = () => runLogin(true);
-  }
-  async function runLogin(switchAccount = false) {
+  btn.onclick = async () => {
     btn.disabled = true;
-    if (switchBtn) switchBtn.disabled = true;
     btn.textContent = "Signing in…";
     $("#login-err").textContent = "";
     try {
@@ -106,7 +101,6 @@ function setupLogin() {
       const res = await chrome.runtime.sendMessage({
         type: "login",
         manualEmail: $("#manual-email").value,
-        switchAccount,
       });
       if (!res || !res.ok) {
         const e = new Error((res && res.error) || "Sign-in failed");
@@ -120,11 +114,9 @@ function setupLogin() {
       $("#login-err").textContent = e.message;
     } finally {
       btn.disabled = false;
-      if (switchBtn) switchBtn.disabled = false;
       btn.textContent = GOOGLE ? "Continue with Google" : "Continue with your Chrome account";
     }
-  }
-  btn.onclick = () => runLogin(false);
+  };
 
   // username
   const inp = $("#username-input");
@@ -174,6 +166,9 @@ function setupMain() {
     if (r.activeFriend) S.to = r.activeFriend;
     renderChips();
   });
+  // Render cached avatar & send-tab state immediately on frame 1 (zero flash)
+  if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 30));
+  if (Array.isArray(S.friends)) renderChips();
   setInterval(refresh, 3000);
   setInterval(tickCode, 1000);
 }
@@ -206,6 +201,7 @@ async function refresh() {
       S.inbox = (await api("/shares?box=inbox")).shares;
     }
     if (!S.to || !S.friends.find((x) => x.id === S.to)) S.to = S.friends[0] ? S.friends[0].id : null;
+    chrome.storage.local.set({ cachedFriends: S.friends }).catch(() => {});
     renderAll();
     if (S.tab === "inbox" && S.box === "inbox") markRead();
   } catch (e) {

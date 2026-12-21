@@ -131,6 +131,6 @@ export async function signOut() {
       }
     } catch {}
   }
-  await chrome.storage.local.remove(["token", "user", "cursor", "reqCount", "activeFriend"]);
+  await chrome.storage.local.remove(["token", "user", "cursor", "reqCount", "activeFriend", "cachedFriends"]);
   chrome.action.setBadgeText({ text: "" });
 }
