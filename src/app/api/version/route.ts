@@ -11,6 +11,6 @@ export async function GET(req: Request) {
     version,
     downloadUrl: `${origin}/api/extension/download`,
     pageUrl: origin,
-    notes: "Instant WhatsApp-style sending, louder chime, system notification check, chat row separators, and Apple dark-mode polish.",
+    notes: "Smart free-tier sleep mode (idle pause + 15s background sync), fixed circular avatar, and hides top avatar inside Profile.",
   });
 }

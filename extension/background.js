@@ -4,9 +4,23 @@ const ICON = "icons/icon128.png";
 let looping = false;
 let menuSig = "";
 let creatingOffscreen = null;
+let isIdle = false;
+const ACTIVE_POLL_MS = 15_000; // 5x fewer Vercel/Neon calls than 3s while keeping alerts fast
+const ERROR_BACKOFF_MS = 60_000;
+const IDLE_THRESHOLD_SEC = 5 * 60; // Let Neon scale to zero after 5 min of no PC activity
 const linkByNotif = new Map();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function checkIdleState() {
+  if (!chrome.idle?.queryState) return false;
+  return new Promise((resolve) => {
+    chrome.idle.queryState(IDLE_THRESHOLD_SEC, (state) => {
+      isIdle = state === "idle" || state === "locked";
+      resolve(isIdle);
+    });
+  });
+}
 
 function rememberLink(id, url) {
   linkByNotif.set(id, url);
@@ -142,14 +156,14 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
-/* ---------- event loop (long-poll) ---------- */
+/* ---------- event loop (smart free-tier polling) ---------- */
 async function loop() {
   if (looping) return;
   looping = true;
-  const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(() => {}), 20000);
   let tick = 0;
   try {
     while (true) {
+      if (await checkIdleState()) break; // Pause so Neon scales to zero when away
       const st = await chrome.storage.local.get(["token", "cursor", "reqCount", "prevUnread"]);
       if (!st.token) break;
       const started = Date.now();
@@ -165,7 +179,7 @@ async function loop() {
         data = await api("/sync?" + qs);
       } catch (e) {
         if (e.status === 401) break;
-        await sleep(5000);
+        await sleep(ERROR_BACKOFF_MS);
         continue;
       }
 
@@ -225,16 +239,14 @@ async function loop() {
 
       setExtensionBadge(data.unread + data.requests.length);
 
-      if (tick % 6 === 0) refreshMenus(false);
+      if (tick % 10 === 0) refreshMenus(false);
       if (tick % 120 === 0) notifyUpdateIfNeeded();
       tick++;
 
       const elapsed = Date.now() - started;
-      const interval = 3000;
-      if (elapsed < interval) await sleep(interval - elapsed);
+      if (elapsed < ACTIVE_POLL_MS) await sleep(ACTIVE_POLL_MS - elapsed);
     }
   } finally {
-    clearInterval(keepAlive);
     looping = false;
   }
 }
@@ -263,14 +275,24 @@ chrome.notifications.onButtonClicked.addListener(async (id, idx) => {
 });
 
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === "wake") loop();
+  if (a.name === "wake" && !isIdle) loop();
 });
+
+if (chrome.idle?.onStateChanged) {
+  chrome.idle.setDetectionInterval?.(IDLE_THRESHOLD_SEC);
+  chrome.idle.onStateChanged.addListener((state) => {
+    isIdle = state === "idle" || state === "locked";
+    if (state === "active") loop();
+  });
+}
 
 function boot() {
   chrome.alarms.create("wake", { periodInMinutes: 0.5 });
   refreshMenus(true);
   notifyUpdateIfNeeded();
-  loop();
+  checkIdleState().then((idle) => {
+    if (!idle) loop();
+  });
 }
 
 chrome.runtime.onInstalled.addListener(boot);

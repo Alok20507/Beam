@@ -236,10 +236,12 @@ function setupMain() {
   });
 
   // Render cached avatar & active Chats/Shared/Friends state immediately on frame 1
-  if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 30));
+  if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 32));
   renderUpdateBanner();
   renderAll();
-  setInterval(refresh, 1500);
+  setInterval(() => {
+    if (!document.hidden) refresh();
+  }, 2000);
   setInterval(tickCode, 1000);
 }
 
@@ -248,8 +250,7 @@ function setTab(t) {
   if (t !== "send") S.chatOpen = false;
   $("#v-main").classList.toggle("in-chat", t === "send" && S.chatOpen);
   for (const b of document.querySelectorAll(".tabbar button")) b.classList.toggle("on", b.dataset.tab === t);
-  $("#top-avatar").style.outline = t === "me" ? "2px solid var(--fg)" : "none";
-  $("#top-avatar").style.outlineOffset = "2px";
+  $("#top-avatar").classList.toggle("hidden", t === "me");
   for (const id of ["send", "inbox", "friends", "me"]) $("#tab-" + id).classList.toggle("hidden", id !== t);
   if (t === "inbox") {
     S.sigs.inbox = null;
@@ -344,7 +345,7 @@ function renderAll() {
   badge("#b-inbox", unread);
   badge("#b-friends", S.incoming.length);
   setExtensionBadge(unread + S.incoming.length);
-  if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 30));
+  if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 32));
   renderSendState();
 }
 
@@ -1188,7 +1189,7 @@ function setupMe() {
   );
   $("#me-username").value = u.username || "";
   $("#server-note").textContent = "Connected to " + API_BASE.replace(/^https?:\/\//, "");
-  $("#version-note").textContent = "Beam v" + chrome.runtime.getManifest().version;
+  $("#version-note").textContent = "Beam v" + chrome.runtime.getManifest().version + " · Smart sleep enabled";
   // System notifications permission status + live test
   const ns = $("#notif-status");
   const nsub = $("#notif-sub");
