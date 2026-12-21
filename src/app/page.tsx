@@ -1,6 +1,3 @@
-import { headers } from "next/headers";
-import { extensionId, googleClientId, quickLoginAllowed } from "@/lib/extension";
-
 export const dynamic = "force-dynamic";
 
 const features = [
@@ -19,15 +16,7 @@ const steps = [
   ["Pin & sign in", "Pin Beam, click it, and continue with your Google account."],
 ];
 
-export default async function Home() {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") || h.get("host") || "localhost:3000";
-  const proto = h.get("x-forwarded-proto") || (host.startsWith("localhost") ? "http" : "https");
-  const origin = (process.env.PUBLIC_URL || `${proto}://${host}`).replace(/\/$/, "");
-  const google = !!googleClientId();
-  const quick = quickLoginAllowed();
-  const extId = extensionId();
-
+export default function Home() {
   return (
     <main className="min-h-screen bg-white text-[#1d1d1f]">
       <nav className="sticky top-0 z-20 border-b border-black/5 bg-white/80 backdrop-blur-xl">
@@ -41,7 +30,6 @@ export default async function Home() {
           <div className="flex items-center gap-6 text-[#6e6e73]">
             <a href="#features" className="hover:text-black">Features</a>
             <a href="#install" className="hover:text-black">Install</a>
-            <a href="#host" className="hover:text-black">Host</a>
             <a href="/api/extension/download" className="rounded-full bg-black px-3 py-1 font-medium text-white">
               Download
             </a>
@@ -161,50 +149,9 @@ export default async function Home() {
         </div>
       </section>
 
-      <section id="host" className="mx-auto max-w-3xl px-6 py-24">
-        <h2 className="mb-2 text-3xl font-bold tracking-tight">For the host</h2>
-        <p className="mb-8 text-[#6e6e73]">Status of this server. Only you need to look at this.</p>
-
-        <div className="divide-y divide-black/5 overflow-hidden rounded-3xl bg-[#f5f5f7]">
-          <Row label="Server URL (baked into the zip)" value={origin} />
-          <Row label="Sign-in mode" value={google ? "Verified Google sign-in" : quick ? "Quick mode (Chrome profile email, unverified)" : "Disabled"} />
-          <Row label="Extension ID" value={extId} />
-        </div>
-
-        <div className="mt-6 rounded-3xl border border-black/10 p-6 text-[15px] leading-relaxed text-[#424245]">
-          <h3 className="mb-2 text-lg font-semibold text-black">Turn on verified Google sign-in (recommended)</h3>
-          <ol className="list-decimal space-y-1.5 pl-5">
-            <li>
-              In <b>Google Cloud Console → APIs &amp; Services → Credentials</b>, create an <b>OAuth client ID</b> of type{" "}
-              <b>Chrome extension</b>.
-            </li>
-            <li>
-              For <b>Item ID</b> paste: <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 text-[13px]">{extId}</code>
-            </li>
-            <li>
-              Add the environment variable <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 text-[13px]">GOOGLE_CLIENT_ID</code> to this server with the
-              client ID, then re-download the zip. In OAuth consent screen add you and your friends as test users (or publish the app).
-            </li>
-          </ol>
-          <p className="mt-4 text-sm text-[#6e6e73]">
-            Without it, Beam runs in quick mode: it trusts the email Chrome reports. Fine for friends, but anyone who knows an email could claim it first.
-            Optional env vars: <code>PUBLIC_URL</code>, <code>TURN_URL</code> / <code>TURN_USERNAME</code> / <code>TURN_CREDENTIAL</code> (helps screen sharing across strict networks).
-          </p>
-        </div>
-      </section>
-
       <footer className="border-t border-black/5 py-10 text-center text-sm text-[#86868b]">
         Beam · Made for sharing fast.
       </footer>
     </main>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col gap-1 px-6 py-4 md:flex-row md:items-center md:justify-between">
-      <span className="text-sm text-[#6e6e73]">{label}</span>
-      <span className="break-all font-mono text-sm font-medium">{value}</span>
-    </div>
   );
 }
