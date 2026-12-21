@@ -22,9 +22,7 @@ export default function Home() {
       <nav className="sticky top-0 z-20 border-b border-black/5 bg-white/80 backdrop-blur-xl">
         <div className="mx-auto flex h-12 max-w-5xl items-center justify-between px-6 text-sm">
           <span className="flex items-center gap-2 font-semibold tracking-tight">
-            <span className="grid h-5 w-5 place-items-center rounded-md bg-black">
-              <span className="h-2 w-2 rounded-full bg-white" />
-            </span>
+            <img src="/icon.png" alt="Beam" width={20} height={20} className="h-5 w-5 rounded-[5px]" />
             Beam
           </span>
           <div className="flex items-center gap-6 text-[#6e6e73]">
