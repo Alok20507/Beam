@@ -13,8 +13,8 @@ export async function POST(req: Request) {
     ? body.fromUserId
     : null;
   const whereClause = fromUserId
-    ? and(eq(shares.toUserId, me.id), eq(shares.fromUserId, fromUserId), isNull(shares.readAt))
-    : and(eq(shares.toUserId, me.id), isNull(shares.readAt));
+    ? and(eq(shares.toUserId, me.id), eq(shares.fromUserId, fromUserId), isNull(shares.readAt), isNull(shares.deletedByRecipientAt))
+    : and(eq(shares.toUserId, me.id), isNull(shares.readAt), isNull(shares.deletedByRecipientAt));
   await db.update(shares).set({ readAt: new Date() }).where(whereClause);
   return json({ ok: true });
 }

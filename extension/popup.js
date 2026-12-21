@@ -1,5 +1,5 @@
 import { api, signOut, uploadFileDirect, setExtensionBadge, formatBadge, checkForUpdate, API_BASE, GOOGLE, WEB_CLIENT_ID } from "./api.js";
-import { h, icon, avatar, toast, fmtTime, fmtDayLabel, fmtDateTime, fmtChatTime, fmtSize, copyImageBlob, saveBlob, sig, host } from "./ui.js";
+import { h, icon, avatar, toast, fmtTime, fmtDayLabel, fmtDateTime, fmtChatTime, fmtSize, copyText, copyImageBlob, saveBlob, sig, host } from "./ui.js";
 
 const $ = (s) => document.querySelector(s);
 const S = {
@@ -167,23 +167,29 @@ function setupLogin() {
   }
   btn.onclick = () => doLogin(false);
 
-  // username
+  // username (matches Profile tab's clean input behavior with zero value mutation while typing)
   const inp = $("#username-input");
-  inp.oninput = () => {
+  inp.addEventListener("input", () => {
     const cleaned = inp.value.trim().replace(/^@/, "").toLowerCase();
     const ok = /^[a-z0-9_.]{3,20}$/.test(cleaned);
-    $("#username-hint").textContent = ok ? "Looks good" : "3–20 letters, numbers, . or _";
-  };
+    $("#username-hint").textContent = ok ? "Looks good — press Save" : "3–20 letters, numbers, . or _";
+  });
   const save = async () => {
     $("#username-err").textContent = "";
-    const cleaned = inp.value.trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_.]/g, "");
-    inp.value = cleaned;
+    const cleaned = inp.value.trim().replace(/^@/, "").toLowerCase();
+    if (!/^[a-z0-9_.]{3,20}$/.test(cleaned)) {
+      $("#username-err").textContent = "Use 3–20 letters, numbers, dots or underscores";
+      return;
+    }
     const saveBtn = $("#btn-username");
     saveBtn.disabled = true;
     try {
       const { user } = await api("/me", { method: "PATCH", body: { username: cleaned } });
       S.user = user;
-      await chrome.storage.local.set({ user });
+      await chrome.storage.local.set({
+        user,
+        lastUser: { name: user.name, username: user.username, email: user.email },
+      });
       chrome.runtime.sendMessage({ type: "wake" }).catch(() => {});
       enter();
     } catch (e) {
@@ -537,7 +543,12 @@ function chatBubble(s, grouped = false) {
 
   const actions = [];
   if (!s.pending && (s.kind === "text" || s.kind === "link")) {
-    actions.push(h("button", { onclick: async () => { await navigator.clipboard.writeText(s.text); toast("Copied"); } }, "Copy"));
+    actions.push(h("button", {
+      onclick: async () => {
+        const ok = await copyText(s.text);
+        toast(ok ? "Copied to clipboard" : "Couldn't copy", ok ? "" : "bad");
+      },
+    }, "Copy"));
   }
   if (!s.pending && s.kind === "link") {
     actions.push(h("button", { onclick: () => chrome.tabs.create({ url: s.text }) }, "Open"));
@@ -549,47 +560,64 @@ function chatBubble(s, grouped = false) {
     actions.push(h("button", { onclick: async () => saveBlob(await fetchBlob(s), s.fileName) }, "Save"));
   }
   if (!s.pending && !s.failed) {
-    let armed = false;
-    let armTimer = null;
-    const delBtn = h("button", {
-      class: "del",
-      title: "Deletes for both you and your friend",
-      onclick: async () => {
-        if (!armed) {
-          armed = true;
-          delBtn.textContent = "Delete for both?";
-          clearTimeout(armTimer);
-          armTimer = setTimeout(() => {
-            armed = false;
-            delBtn.textContent = "Delete";
-          }, 3000);
-          return;
-        }
-        clearTimeout(armTimer);
-        // Optimistic instant removal
-        const prevInbox = S.inbox;
-        const prevSent = S.sent;
-        S.inbox = S.inbox.filter((x) => x.id !== s.id);
-        S.sent = S.sent.filter((x) => x.id !== s.id);
+    const deleteShare = async (scope) => {
+      const prevInbox = S.inbox;
+      const prevSent = S.sent;
+      S.inbox = S.inbox.filter((x) => x.id !== s.id);
+      S.sent = S.sent.filter((x) => x.id !== s.id);
+      S.sigs.chatThread = null;
+      S.sigs.chatList = null;
+      S.sigs.inbox = null;
+      renderAll();
+      try {
+        await api(`/shares/${s.id}?scope=${scope}`, { method: "DELETE" });
+        chrome.storage.local.set({ cachedInbox: S.inbox, cachedSent: S.sent }).catch(() => {});
+        toast(scope === "everyone" ? "Deleted for everyone" : "Deleted for you");
+      } catch (e) {
+        S.inbox = prevInbox;
+        S.sent = prevSent;
         S.sigs.chatThread = null;
         S.sigs.chatList = null;
         S.sigs.inbox = null;
         renderAll();
-        try {
-          await api("/shares/" + s.id, { method: "DELETE" });
-          chrome.storage.local.set({ cachedInbox: S.inbox, cachedSent: S.sent }).catch(() => {});
-        } catch (e) {
-          S.inbox = prevInbox;
-          S.sent = prevSent;
-          S.sigs.chatThread = null;
-          S.sigs.chatList = null;
-          S.sigs.inbox = null;
-          renderAll();
-          err(e);
+        err(e);
+      }
+    };
+
+    let armed = false;
+    let armTimer = null;
+    const delWrap = h("span", { style: "display:inline-flex;align-items:center;gap:2px" });
+    const resetDel = () => {
+      armed = false;
+      clearTimeout(armTimer);
+      delWrap.replaceChildren(delBtn);
+    };
+    const delBtn = h("button", {
+      class: "del",
+      title: s.mine ? "Delete for you or everyone" : "Delete from your chat",
+      onclick: () => {
+        if (!s.mine) {
+          if (!armed) {
+            armed = true;
+            delBtn.textContent = "Remove?";
+            armTimer = setTimeout(() => {
+              armed = false;
+              delBtn.textContent = "Delete";
+            }, 3000);
+            return;
+          }
+          deleteShare("me");
+          return;
         }
+        delWrap.replaceChildren(
+          h("button", { onclick: () => deleteShare("me") }, "For me"),
+          h("button", { class: "del", onclick: () => deleteShare("everyone") }, "For everyone"),
+        );
+        armTimer = setTimeout(resetDel, 4000);
       },
     }, "Delete");
-    actions.push(delBtn);
+    delWrap.append(delBtn);
+    actions.push(delWrap);
   }
 
   const stateClass = s.pending ? " pending" : s.failed ? " failed" : "";
@@ -928,7 +956,14 @@ function vaultRow(s) {
   const acts = h("div", { class: "vault-actions" });
   if (s.kind === "link") {
     acts.append(
-      h("button", { class: "iconbtn", title: "Copy link", onclick: async () => { await navigator.clipboard.writeText(s.text); toast("Copied"); } }, icon("copy", 15)),
+      h("button", {
+        class: "iconbtn",
+        title: "Copy link",
+        onclick: async () => {
+          const ok = await copyText(s.text);
+          toast(ok ? "Copied to clipboard" : "Couldn't copy", ok ? "" : "bad");
+        },
+      }, icon("copy", 15)),
       h("button", { class: "iconbtn", title: "Open link", onclick: () => chrome.tabs.create({ url: s.text }) }, icon("open", 15)),
     );
   } else {
@@ -941,6 +976,49 @@ function vaultRow(s) {
       h("button", { class: "iconbtn", title: "Download", onclick: async () => saveBlob(await fetchBlob(s), s.fileName) }, icon("download", 15)),
     );
   }
+  let vaultArmed = false;
+  let vaultTimer = null;
+  const vaultDel = h("button", {
+    class: "iconbtn danger",
+    title: "Remove from your Shared list",
+    style: "width:28px;height:28px",
+    onclick: async () => {
+      if (!vaultArmed) {
+        vaultArmed = true;
+        vaultDel.textContent = "×?";
+        vaultDel.style.fontSize = "11px";
+        vaultTimer = setTimeout(() => {
+          vaultArmed = false;
+          vaultDel.replaceChildren(icon("trash", 14));
+          vaultDel.style.cssText = "width:28px;height:28px";
+        }, 3000);
+        return;
+      }
+      clearTimeout(vaultTimer);
+      const prevInbox = S.inbox;
+      const prevSent = S.sent;
+      S.inbox = S.inbox.filter((x) => x.id !== s.id);
+      S.sent = S.sent.filter((x) => x.id !== s.id);
+      S.sigs.inbox = null;
+      S.sigs.chatThread = null;
+      S.sigs.chatList = null;
+      renderAll();
+      try {
+        await api(`/shares/${s.id}?scope=me`, { method: "DELETE" });
+        chrome.storage.local.set({ cachedInbox: S.inbox, cachedSent: S.sent }).catch(() => {});
+        toast("Removed for you");
+      } catch (e) {
+        S.inbox = prevInbox;
+        S.sent = prevSent;
+        S.sigs.inbox = null;
+        S.sigs.chatThread = null;
+        S.sigs.chatList = null;
+        renderAll();
+        err(e);
+      }
+    },
+  }, icon("trash", 14));
+  acts.append(vaultDel);
 
   return h(
     "div",

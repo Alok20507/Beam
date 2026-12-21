@@ -35,12 +35,17 @@ export async function GET(req: Request) {
       newShares = await db
         .select()
         .from(shares)
-        .where(and(eq(shares.toUserId, me.id), gt(shares.seq, since)))
+        .where(and(eq(shares.toUserId, me.id), gt(shares.seq, since), isNull(shares.deletedByRecipientAt)))
         .orderBy(asc(shares.seq))
         .limit(50);
       if (newShares.length) cursor = newShares[newShares.length - 1].seq;
     } else {
-      const m = (await db.select({ m: max(shares.seq) }).from(shares).where(eq(shares.toUserId, me.id)))[0];
+      const m = (
+        await db
+          .select({ m: max(shares.seq) })
+          .from(shares)
+          .where(and(eq(shares.toUserId, me.id), isNull(shares.deletedByRecipientAt)))
+      )[0];
       cursor = m?.m ?? 0;
     }
 
@@ -70,7 +75,7 @@ export async function GET(req: Request) {
         await db
           .select({ n: count() })
           .from(shares)
-          .where(and(eq(shares.toUserId, me.id), isNull(shares.readAt)))
+          .where(and(eq(shares.toUserId, me.id), isNull(shares.readAt), isNull(shares.deletedByRecipientAt)))
       )[0].n;
       return json({
         cursor,

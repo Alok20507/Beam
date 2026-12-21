@@ -81,6 +81,8 @@ export const shares = pgTable(
     size: bigint("size", { mode: "number" }).notNull().default(0),
     filePath: text("file_path"),
     readAt: timestamp("read_at"),
+    deletedBySenderAt: timestamp("deleted_by_sender_at"),
+    deletedByRecipientAt: timestamp("deleted_by_recipient_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [

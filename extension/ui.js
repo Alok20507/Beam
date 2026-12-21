@@ -136,6 +136,31 @@ export async function toPng(blob) {
   return await new Promise((res) => c.toBlob(res, "image/png"));
 }
 
+export async function copyText(text) {
+  const val = String(text ?? "");
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(val);
+      return true;
+    }
+  } catch {}
+  // Reliable fallback for Chrome extension popups (macOS/Windows focus quirks)
+  const ta = document.createElement("textarea");
+  ta.value = val;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none";
+  document.body.append(ta);
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, val.length);
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {}
+  ta.remove();
+  return ok;
+}
+
 export async function copyImageBlob(blob) {
   const png = await toPng(blob);
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);

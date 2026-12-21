@@ -7,8 +7,23 @@ const to = params.get("to");
 const name = params.get("name") || "your friend";
 $("#who").textContent = "@" + name;
 
-let stream, pc, callId, stopLoop, ringTimer, finished = false;
+let stream, pc, callId, stopLoop, ringTimer, finished = false, wasConnected = false;
 const pending = [];
+
+function notifyCallEndKeepalive() {
+  if (!callId) return;
+  chrome.storage.local.get("token").then(({ token }) => {
+    if (!token) return;
+    import("./api.js").then(({ API_BASE }) => {
+      fetch(`${API_BASE}/api/calls/${callId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ action: "end" }),
+        keepalive: true,
+      }).catch(() => {});
+    });
+  });
+}
 
 function status(t) {
   $("#status").textContent = t;
@@ -57,10 +72,27 @@ $("#start").onclick = async () => {
     pc.onicecandidate = (e) => e.candidate && sendSignal(callId, "ice", e.candidate.toJSON()).catch(() => {});
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
+        wasConnected = true;
         clearTimeout(ringTimer);
         status("Live — " + name + " can see your screen");
-      } else if (pc.connectionState === "failed") finish("Connection failed. Networks may be blocking direct connections.");
-      else if (pc.connectionState === "disconnected") status("Reconnecting…");
+      } else if (pc.connectionState === "failed") {
+        // Check if the viewer simply closed/ended watching before showing a network error
+        api(`/calls/${callId}`)
+          .then((info) => {
+            if (info && (info.status === "ended" || info.status === "declined")) {
+              finish(info.status === "declined" ? name + " declined" : name + " stopped watching", false);
+            } else if (wasConnected) {
+              finish(name + " disconnected", true);
+            } else {
+              finish("Connection failed. Networks may be blocking direct connections.");
+            }
+          })
+          .catch(() => {
+            finish(wasConnected ? name + " stopped watching" : "Connection failed. Networks may be blocking direct connections.");
+          });
+      } else if (pc.connectionState === "disconnected") {
+        status(wasConnected ? "Waiting for " + name + "…" : "Reconnecting…");
+      }
     };
 
     const offer = await pc.createOffer();
@@ -78,7 +110,7 @@ $("#start").onclick = async () => {
           else pending.push(data);
         }
       },
-      onEnd: (s) => finish(s === "declined" ? name + " declined" : "Sharing ended", false),
+      onEnd: (s) => finish(s === "declined" ? name + " declined" : name + " stopped watching", false),
     });
 
     ringTimer = setTimeout(() => finish("No answer"), 60000);
@@ -88,6 +120,9 @@ $("#start").onclick = async () => {
 };
 
 $("#stop").onclick = () => finish("You stopped sharing");
+window.addEventListener("pagehide", () => {
+  if (!finished) notifyCallEndKeepalive();
+});
 window.addEventListener("beforeunload", () => {
-  if (!finished && callId) api(`/calls/${callId}`, { method: "POST", body: { action: "end" } }).catch(() => {});
+  if (!finished) notifyCallEndKeepalive();
 });

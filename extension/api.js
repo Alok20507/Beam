@@ -84,8 +84,18 @@ export async function signIn(manualEmail, opts = {}) {
         }
       } catch {}
     }
-    const r = await chrome.identity.getAuthToken({ interactive: true });
-    const accessToken = typeof r === "string" ? r : r && r.token;
+    let accessToken;
+    try {
+      const r = await chrome.identity.getAuthToken({ interactive: true });
+      accessToken = typeof r === "string" ? r : r && r.token;
+    } catch (e) {
+      // If Vercel GOOGLE_CLIENT_ID is misconfigured as a Web client ID, seamlessly
+      // fall back to launchWebAuthFlow instead of showing a raw "bad client id" error.
+      if (WEB_CLIENT_ID && /bad client id/i.test(String(e && e.message))) {
+        return signInOtherGoogleAccount();
+      }
+      throw e;
+    }
     if (!accessToken) throw new Error("Google sign-in was cancelled");
     body = { accessToken };
   } else {

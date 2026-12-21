@@ -11,6 +11,6 @@ export async function GET(req: Request) {
     version,
     downloadUrl: `${origin}/api/extension/download`,
     pageUrl: origin,
-    notes: "Smart free-tier sleep mode (idle pause + 15s background sync), fixed circular avatar, and hides top avatar inside Profile.",
+    notes: "Fixed Copy button, screen-share ended message, OAuth fallback, username input, Delete for me / everyone, Shared delete button, and responsive website.",
   });
 }

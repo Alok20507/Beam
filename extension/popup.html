@@ -24,7 +24,7 @@
     <p class="sub">Send screens, files, links and clipboard to a friend. Instantly.</p>
     <input id="manual-email" class="field hidden" type="email" placeholder="you@gmail.com" style="margin-bottom:10px" />
     <button id="btn-login" class="btn lg block"></button>
-    <button id="btn-other-account" class="btn ghost sm hidden" style="margin-top:8px">Use another Google account</button>
+    <button id="btn-other-account" class="small hidden" style="margin-top:10px;text-decoration:underline;text-underline-offset:3px">Use a different Gmail</button>
     <div id="login-err" class="err"></div>
     <p class="small" id="login-note"></p>
   </section>
@@ -33,9 +33,11 @@
   <section id="v-username" class="screen center hidden">
     <h1 style="font-size:26px">Pick your name</h1>
     <p class="sub">Friends will find you with this. It must be unique.</p>
-    <div class="prefix" id="username-wrap"><span>@</span><input id="username-input" class="field" type="text" maxlength="20" placeholder="yourname" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" /></div>
+    <div style="display:flex;gap:8px;width:100%;text-align:left">
+      <div class="prefix"><span>@</span><input id="username-input" class="field" maxlength="20" placeholder="yourname" spellcheck="false" /></div>
+      <button id="btn-username" class="btn">Save</button>
+    </div>
     <div id="username-hint" class="small" style="margin-top:8px;min-height:18px">3–20 letters, numbers, . or _</div>
-    <button id="btn-username" class="btn lg block" style="margin-top:14px">Continue</button>
     <div id="username-err" class="err"></div>
   </section>
 

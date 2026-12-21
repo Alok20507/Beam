@@ -1,11 +1,25 @@
-import { api } from "./api.js";
+import { api, API_BASE } from "./api.js";
 import { getIce, sendSignal, startSignalLoop } from "./rtc.js";
 import { copyImageBlob, saveBlob } from "./ui.js";
 
 const $ = (s) => document.querySelector(s);
 const callId = new URLSearchParams(location.search).get("call");
-let pc, stopLoop, ended = false;
+let pc, stopLoop, ended = false, wasConnected = false;
 const pending = [];
+
+function notifyCallEndKeepalive() {
+  if (!callId || ended) return;
+  ended = true;
+  chrome.storage.local.get("token").then(({ token }) => {
+    if (!token) return;
+    fetch(`${API_BASE}/api/calls/${callId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ action: "end" }),
+      keepalive: true,
+    }).catch(() => {});
+  });
+}
 
 function setStatus(t) {
   $("#status").textContent = t;
@@ -74,9 +88,20 @@ $("#accept").onclick = async () => {
   };
   pc.onicecandidate = (e) => e.candidate && sendSignal(callId, "ice", e.candidate.toJSON()).catch(() => {});
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === "connected") setStatus("Live");
-    else if (pc.connectionState === "failed") over("Connection failed. Networks may be blocking direct connections.");
-    else if (pc.connectionState === "disconnected") setStatus("Reconnecting…");
+    if (pc.connectionState === "connected") {
+      wasConnected = true;
+      setStatus("Live");
+    } else if (pc.connectionState === "failed") {
+      api("/calls/" + callId)
+        .then((info) => {
+          if (info && info.status === "ended") over("Sharing ended");
+          else if (wasConnected) over("Sharing ended");
+          else over("Connection failed. Networks may be blocking direct connections.");
+        })
+        .catch(() => over(wasConnected ? "Sharing ended" : "Connection failed. Networks may be blocking direct connections."));
+    } else if (pc.connectionState === "disconnected") {
+      setStatus("Reconnecting…");
+    }
   };
 
   stopLoop = startSignalLoop(callId, {
@@ -96,10 +121,17 @@ $("#accept").onclick = async () => {
   });
 };
 
-$("#leave").onclick = () => {
-  if (!ended) api(`/calls/${callId}`, { method: "POST", body: { action: "end" } }).catch(() => {});
+$("#leave").onclick = async () => {
+  if (!ended && callId) {
+    ended = true;
+    try {
+      await api(`/calls/${callId}`, { method: "POST", body: { action: "end" } });
+    } catch {}
+  }
   window.close();
 };
+window.addEventListener("pagehide", notifyCallEndKeepalive);
+window.addEventListener("beforeunload", notifyCallEndKeepalive);
 $("#fs").onclick = () => $("#video").requestFullscreen();
 
 function frameBlob() {

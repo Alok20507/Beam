@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { shares } from "@/db/schema";
 import { areFriends, authenticate, fail, json, rateLimit } from "@/lib/server";
@@ -18,7 +18,11 @@ export async function GET(req: Request) {
   const rows = await db
     .select()
     .from(shares)
-    .where(box === "sent" ? eq(shares.fromUserId, me.id) : eq(shares.toUserId, me.id))
+    .where(
+      box === "sent"
+        ? and(eq(shares.fromUserId, me.id), isNull(shares.deletedBySenderAt))
+        : and(eq(shares.toUserId, me.id), isNull(shares.deletedByRecipientAt)),
+    )
     .orderBy(desc(shares.seq))
     .limit(50);
   return json({ shares: await serializeShares(rows) });
