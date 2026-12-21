@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { createSession, fail, json, publicUser, rateLimit } from "@/lib/server";
-import { googleClientId, quickLoginAllowed } from "@/lib/extension";
+import { googleClientId, googleWebClientId, quickLoginAllowed } from "@/lib/extension";
 
 export const dynamic = "force-dynamic";
 
@@ -24,14 +24,15 @@ export async function POST(req: Request) {
   let verified = false;
 
   if (body.accessToken) {
-    const clientId = googleClientId();
-    if (!clientId) return fail("Google sign-in is not configured on this server", 400);
+    const allowed = [googleClientId(), googleWebClientId()].filter(Boolean);
+    if (!allowed.length) return fail("Google sign-in is not configured on this server", 400);
     const info = await fetch(
       `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(body.accessToken)}`,
     );
     if (!info.ok) return fail("Google rejected this sign-in", 401);
     const t = (await info.json()) as { aud?: string; azp?: string; email?: string; email_verified?: string | boolean };
-    if (t.aud !== clientId && t.azp !== clientId) return fail("Token was issued for a different app", 401);
+    const matched = allowed.some((cid) => t.aud === cid || t.azp === cid);
+    if (!matched) return fail("Token was issued for a different app", 401);
     const ui = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
       headers: { Authorization: `Bearer ${body.accessToken}` },
     });

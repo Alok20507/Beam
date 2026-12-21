@@ -23,6 +23,10 @@ export function googleClientId() {
   return (process.env.GOOGLE_CLIENT_ID || "").trim();
 }
 
+export function googleWebClientId() {
+  return (process.env.GOOGLE_WEB_CLIENT_ID || "").trim();
+}
+
 export function quickLoginAllowed() {
   const v = process.env.ALLOW_QUICK_LOGIN;
   if (v === "true") return true;

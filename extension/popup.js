@@ -1,9 +1,10 @@
-import { api, signOut, uploadFileDirect, API_BASE, GOOGLE } from "./api.js";
+import { api, signOut, uploadFileDirect, setExtensionBadge, formatBadge, API_BASE, GOOGLE, WEB_CLIENT_ID } from "./api.js";
 import { h, icon, avatar, toast, timeAgo, fmtSize, copyImageBlob, saveBlob, sig, host } from "./ui.js";
 
 const $ = (s) => document.querySelector(s);
 const S = {
   user: null,
+  friendsLoaded: false,
   friends: [],
   incoming: [],
   outgoing: [],
@@ -33,13 +34,31 @@ async function boot() {
   $("#a-screen").append(icon("screen", 22), "Screen");
 
   setupLogin();
-  const { token, user: cachedUser, cachedFriends } = await chrome.storage.local.get(["token", "user", "cachedFriends"]);
-  if (!token) return show("v-login");
+  const cached = await chrome.storage.local.get([
+    "token",
+    "user",
+    "cachedFriends",
+    "cachedIncoming",
+    "cachedOutgoing",
+    "cachedInbox",
+    "cachedSent",
+    "activeFriend",
+  ]);
+  if (!cached.token) return show("v-login");
 
-  // Render immediately from cache so opening the popup feels instant
-  if (Array.isArray(cachedFriends)) S.friends = cachedFriends;
-  if (cachedUser) {
-    S.user = cachedUser;
+  // Render immediately from cache so opening the popup feels instant (zero black void)
+  if (Array.isArray(cached.cachedFriends)) {
+    S.friends = cached.cachedFriends;
+    S.friendsLoaded = true;
+  }
+  if (Array.isArray(cached.cachedIncoming)) S.incoming = cached.cachedIncoming;
+  if (Array.isArray(cached.cachedOutgoing)) S.outgoing = cached.cachedOutgoing;
+  if (Array.isArray(cached.cachedInbox)) S.inbox = cached.cachedInbox;
+  if (Array.isArray(cached.cachedSent)) S.sent = cached.cachedSent;
+  if (cached.activeFriend) S.to = cached.activeFriend;
+  if (S.friends.length && (!S.to || !S.friends.find((x) => x.id === S.to))) S.to = S.friends[0].id;
+  if (cached.user) {
+    S.user = cached.user;
     enter();
   }
 
@@ -100,8 +119,14 @@ function setupLogin() {
         : "Uses the Google account signed in to this Chrome profile.";
     }
   });
-  btn.onclick = async () => {
+  const otherBtn = $("#btn-other-account");
+  if (otherBtn) {
+    otherBtn.classList.toggle("hidden", !WEB_CLIENT_ID);
+    otherBtn.onclick = () => doLogin(true);
+  }
+  async function doLogin(otherAccount = false) {
     btn.disabled = true;
+    if (otherBtn) otherBtn.disabled = true;
     btn.textContent = "Signing in…";
     $("#login-err").textContent = "";
     try {
@@ -110,6 +135,7 @@ function setupLogin() {
       const res = await chrome.runtime.sendMessage({
         type: "login",
         manualEmail: $("#manual-email").value,
+        otherAccount,
       });
       if (!res || !res.ok) {
         const e = new Error((res && res.error) || "Sign-in failed");
@@ -123,9 +149,11 @@ function setupLogin() {
       $("#login-err").textContent = e.message;
     } finally {
       btn.disabled = false;
+      if (otherBtn) otherBtn.disabled = false;
       btn.textContent = loginLabel;
     }
-  };
+  }
+  btn.onclick = () => doLogin(false);
 
   // username
   const inp = $("#username-input");
@@ -171,14 +199,10 @@ function setupMain() {
   setupFriends();
   setupMe();
 
-  chrome.storage.local.get("activeFriend").then((r) => {
-    if (r.activeFriend) S.to = r.activeFriend;
-    renderChips();
-  });
-  // Render cached avatar & send-tab state immediately on frame 1 (zero flash)
+  // Render cached avatar & active Send/Inbox/Friends state immediately on frame 1
   if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 30));
-  if (Array.isArray(S.friends)) renderChips();
-  setInterval(refresh, 3000);
+  renderAll();
+  setInterval(refresh, 4000);
   setInterval(tickCode, 1000);
 }
 
@@ -198,19 +222,30 @@ function setTab(t) {
 
 async function refresh() {
   try {
-    const reqs = [api("/friends"), api("/shares?box=" + S.box), api("/sync?since=-1")];
-    const [f, boxData, sync] = await Promise.all(reqs);
+    const reqs = [
+      api("/friends"),
+      api("/shares?box=inbox"),
+      S.box === "sent" ? api("/shares?box=sent") : Promise.resolve(null),
+      api("/sync?since=-1"),
+    ];
+    const [f, inboxData, sentData, sync] = await Promise.all(reqs);
     S.friends = f.friends;
+    S.friendsLoaded = true;
     S.incoming = f.incoming;
     S.outgoing = f.outgoing;
+    S.inbox = inboxData.shares;
+    if (sentData) S.sent = sentData.shares;
     S.calls = sync.calls;
-    if (S.box === "inbox") S.inbox = boxData.shares;
-    else S.sent = boxData.shares;
-    if (S.box !== "inbox") {
-      S.inbox = (await api("/shares?box=inbox")).shares;
-    }
     if (!S.to || !S.friends.find((x) => x.id === S.to)) S.to = S.friends[0] ? S.friends[0].id : null;
-    chrome.storage.local.set({ cachedFriends: S.friends }).catch(() => {});
+    chrome.storage.local
+      .set({
+        cachedFriends: S.friends,
+        cachedIncoming: S.incoming,
+        cachedOutgoing: S.outgoing,
+        cachedInbox: S.inbox,
+        ...(sentData ? { cachedSent: S.sent } : {}),
+      })
+      .catch(() => {});
     renderAll();
     if (S.tab === "inbox" && S.box === "inbox") markRead();
   } catch (e) {
@@ -225,22 +260,29 @@ function changed(key, value) {
   return true;
 }
 
+function renderSendState() {
+  $("#send-loading").classList.toggle("hidden", S.friendsLoaded);
+  $("#send-empty").classList.toggle("hidden", !S.friendsLoaded || S.friends.length > 0);
+  $("#composer").classList.toggle("hidden", !S.friendsLoaded || S.friends.length === 0);
+}
+
 function renderAll() {
   if (changed("chips", [S.friends.map((f) => [f.id, f.username, f.online]), S.to])) renderChips();
   if (changed("inbox", [S.box, S.box === "inbox" ? S.inbox : S.sent])) renderInbox();
   if (changed("friendsTab", [S.friends, S.incoming, S.outgoing])) renderFriends();
   if (changed("banner", S.calls)) renderBanner();
   const unread = S.inbox.filter((s) => !s.read).length;
-  badge("#b-inbox", S.tab === "inbox" ? 0 : unread);
+  const shownUnread = S.tab === "inbox" ? 0 : unread;
+  badge("#b-inbox", shownUnread);
   badge("#b-friends", S.incoming.length);
-  $("#top-avatar").replaceChildren(avatar(S.user, 30));
-  $("#send-empty").classList.toggle("hidden", S.friends.length > 0);
-  $("#composer").classList.toggle("hidden", S.friends.length === 0);
+  setExtensionBadge(shownUnread + S.incoming.length);
+  if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 30));
+  renderSendState();
 }
 
 function badge(sel, n) {
   const el = $(sel);
-  el.textContent = n;
+  el.textContent = formatBadge(n);
   el.classList.toggle("hidden", !n);
 }
 
@@ -462,9 +504,11 @@ function setupInbox() {
 async function markRead() {
   if (!S.inbox.some((s) => !s.read)) return;
   S.inbox.forEach((s) => (s.read = true));
+  chrome.storage.local.set({ cachedInbox: S.inbox }).catch(() => {});
+  setExtensionBadge(S.incoming.length);
+  badge("#b-inbox", 0);
   try {
     await api("/shares/read", { method: "POST" });
-    chrome.action.setBadgeText({ text: S.incoming.length ? String(S.incoming.length) : "" });
   } catch {}
 }
 
@@ -808,12 +852,31 @@ function setupMe() {
   );
   $("#me-username").value = u.username || "";
   $("#server-note").textContent = "Connected to " + API_BASE.replace(/^https?:\/\//, "");
+  const toneBtn = $("#tone-toggle");
+  const toneTest = $("#tone-test");
+  const renderTone = (on) => {
+    toneBtn.textContent = on ? "On" : "Off";
+    toneBtn.classList.toggle("ghost", !on);
+  };
+  chrome.storage.local.get("soundEnabled").then(({ soundEnabled = true }) => renderTone(soundEnabled));
+  toneBtn.onclick = async () => {
+    const { soundEnabled = true } = await chrome.storage.local.get("soundEnabled");
+    const next = !soundEnabled;
+    await chrome.storage.local.set({ soundEnabled: next });
+    renderTone(next);
+    if (next) chrome.runtime.sendMessage({ type: "test-tone" }).catch(() => {});
+  };
+  toneTest.onclick = () => chrome.runtime.sendMessage({ type: "test-tone" }).catch(() => {});
+
   $("#me-save").onclick = async () => {
     $("#me-err").textContent = "";
     try {
       const { user } = await api("/me", { method: "PATCH", body: { username: $("#me-username").value.trim() } });
       S.user = user;
-      await chrome.storage.local.set({ user });
+      await chrome.storage.local.set({
+        user,
+        lastUser: { name: user.name, username: user.username, email: user.email },
+      });
       toast("Name updated");
     } catch (e) {
       $("#me-err").textContent = e.message;

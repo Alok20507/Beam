@@ -24,6 +24,7 @@
     <p class="sub">Send screens, files, links and clipboard to a friend. Instantly.</p>
     <input id="manual-email" class="field hidden" type="email" placeholder="you@gmail.com" style="margin-bottom:10px" />
     <button id="btn-login" class="btn lg block"></button>
+    <button id="btn-other-account" class="btn ghost sm hidden" style="margin-top:8px">Use another Google account</button>
     <div id="login-err" class="err"></div>
     <p class="small" id="login-note"></p>
   </section>
@@ -41,7 +42,10 @@
   <!-- Main -->
   <section id="v-main" class="screen hidden">
     <div class="topbar">
-      <div class="brand">Beam</div>
+      <div class="brand" style="display:flex;align-items:center;gap:8px">
+        <img src="icons/icon32.png" alt="Beam" width="22" height="22" style="width:22px;height:22px;border-radius:6px;display:block" />
+        Beam
+      </div>
       <button id="top-avatar" class="iconbtn" style="width:auto;height:auto" title="Account"></button>
     </div>
     <div id="banner-slot"></div>
@@ -49,6 +53,9 @@
     <div class="content">
       <!-- SEND -->
       <div id="tab-send">
+        <div id="send-loading" class="empty">
+          <div class="spin" style="margin:0 auto"></div>
+        </div>
         <div id="send-empty" class="empty hidden">
           <h2>No friends yet</h2>
           <p>Add a friend by name or 4-digit code to start sharing.</p>
@@ -122,6 +129,17 @@
           <button class="btn" id="me-save">Save</button>
         </div>
         <div id="me-err" class="err"></div>
+        <div class="section-title">Notifications</div>
+        <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <div>
+            <div style="font-weight:600">Message tone</div>
+            <div class="small">Play a soft chime for new messages &amp; calls</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button class="btn ghost sm" id="tone-test" title="Play sound">Test</button>
+            <button class="btn sm" id="tone-toggle">On</button>
+          </div>
+        </div>
         <div class="section-title">Tips</div>
         <div class="card small" style="line-height:1.6">
           • Right-click any text, link, image or page → <b>Send with Beam</b>.<br />

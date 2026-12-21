@@ -1,11 +1,52 @@
-import { api, signIn } from "./api.js";
+import { api, signIn, signInOtherGoogleAccount, setExtensionBadge } from "./api.js";
 
 const ICON = "icons/icon128.png";
 let looping = false;
 let menuSig = "";
+let creatingOffscreen = null;
 const linkByNotif = new Map();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function rememberLink(id, url) {
+  linkByNotif.set(id, url);
+  if (linkByNotif.size > 50) {
+    const first = linkByNotif.keys().next().value;
+    if (first !== undefined) linkByNotif.delete(first);
+  }
+}
+
+async function ensureOffscreen() {
+  if (!chrome.offscreen) return false;
+  const contexts = await chrome.runtime.getContexts?.({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+  if (contexts && contexts.length > 0) return true;
+  if (creatingOffscreen) {
+    await creatingOffscreen;
+    return true;
+  }
+  creatingOffscreen = chrome.offscreen.createDocument({
+    url: "offscreen.html",
+    reasons: ["AUDIO_PLAYBACK"],
+    justification: "Play a subtle notification tone when a new Beam message arrives.",
+  });
+  try {
+    await creatingOffscreen;
+    return true;
+  } catch {
+    return false;
+  } finally {
+    creatingOffscreen = null;
+  }
+}
+
+async function playTone(force = false) {
+  if (!force) {
+    const { soundEnabled = true } = await chrome.storage.local.get("soundEnabled");
+    if (!soundEnabled) return;
+  }
+  const ok = await ensureOffscreen();
+  if (ok) chrome.runtime.sendMessage({ type: "play-tone" }).catch(() => {});
+}
 
 function notify(id, title, message, extra = {}) {
   chrome.notifications.create(id, { type: "basic", iconUrl: ICON, title, message, priority: 2, ...extra });
@@ -97,20 +138,24 @@ async function loop() {
       await chrome.storage.local.set({ cursor: data.cursor });
 
       // incoming files / links / text
+      let shouldChime = false;
       const list = data.shares;
       if (list.length > 3) {
+        shouldChime = true;
         notify("share:multi", "Beam", `${list.length} new items from your friends`);
       } else {
         for (const s of list) {
+          shouldChime = true;
           const kindWord = s.kind === "file" ? "a file" : s.kind === "link" ? "a link" : "a message";
           const body = s.kind === "file" ? s.fileName : (s.text || "").slice(0, 120);
-          if (s.kind === "link") linkByNotif.set("share:" + s.id, s.text);
+          if (s.kind === "link") rememberLink("share:" + s.id, s.text);
           notify("share:" + s.id, `${who(s.from)} sent you ${kindWord}`, body || "Open Beam to view it");
         }
       }
 
       // incoming screen shares
       for (const c of data.calls) {
+        shouldChime = true;
         seen.push(c.id);
         notify("call:" + c.id, `${who(c.from)} wants to share their screen`, "Click to watch", {
           requireInteraction: true,
@@ -122,15 +167,15 @@ async function loop() {
       // friend requests
       const prev = st.reqCount ?? -1;
       if (prev >= 0 && data.requests.length > prev) {
+        shouldChime = true;
         const n = data.requests[data.requests.length - 1];
         notify("req:" + n.friendshipId, "New friend request", `${who(n)} wants to connect on Beam`);
       }
       await chrome.storage.local.set({ reqCount: data.requests.length });
 
-      const badge = data.unread + data.requests.length;
-      chrome.action.setBadgeBackgroundColor({ color: "#000000" });
-      chrome.action.setBadgeTextColor?.({ color: "#ffffff" });
-      chrome.action.setBadgeText({ text: badge ? String(badge) : "" });
+      if (shouldChime) playTone(false);
+
+      setExtensionBadge(data.unread + data.requests.length);
 
       if (tick++ % 6 === 0) refreshMenus(false);
 
@@ -183,7 +228,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === "login") {
     (async () => {
       try {
-        const user = await signIn(msg.manualEmail, { switchAccount: Boolean(msg.switchAccount) });
+        const user = msg.otherAccount
+          ? await signInOtherGoogleAccount()
+          : await signIn(msg.manualEmail, { switchAccount: Boolean(msg.switchAccount) });
         if (!user.username) {
           notify("login:ok", "Signed in to Beam", "Click the Beam icon to pick your username.");
         }
@@ -193,6 +240,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
     })();
     return true;
+  }
+  if (msg && msg.type === "test-tone") {
+    playTone(true);
   }
   if (msg && msg.type === "wake") {
     refreshMenus(true);

@@ -4,6 +4,7 @@ import JSZip from "jszip";
 import {
   EXT_DIR,
   googleClientId,
+  googleWebClientId,
   originFromRequest,
   readManifest,
   walk,
@@ -15,6 +16,7 @@ export const runtime = "nodejs";
 export async function GET(req: Request) {
   const origin = originFromRequest(req);
   const clientId = googleClientId();
+  const webClientId = googleWebClientId();
   const zip = new JSZip();
   const root = zip.folder("beam-extension")!;
 
@@ -36,7 +38,8 @@ export async function GET(req: Request) {
       let src = fs.readFileSync(full, "utf8");
       src = src
         .replace("%%API_BASE%%", origin)
-        .replace("%%GOOGLE%%", clientId ? "true" : "false");
+        .replace("%%GOOGLE%%", clientId ? "true" : "false")
+        .replace("%%WEB_CLIENT_ID%%", webClientId);
       root.file(posix, src);
     } else {
       root.file(posix, fs.readFileSync(full));

@@ -1,6 +1,18 @@
-import { API_BASE, GOOGLE } from "./config.js";
+import { API_BASE, GOOGLE, WEB_CLIENT_ID } from "./config.js";
 
-export { API_BASE, GOOGLE };
+export { API_BASE, GOOGLE, WEB_CLIENT_ID };
+
+export function formatBadge(n) {
+  if (!n || n <= 0) return "";
+  return n > 3 ? "3+" : String(n);
+}
+
+export async function setExtensionBadge(n) {
+  const text = formatBadge(n);
+  chrome.action.setBadgeBackgroundColor({ color: "#ff3b30" });
+  chrome.action.setBadgeTextColor?.({ color: "#ffffff" });
+  chrome.action.setBadgeText({ text });
+}
 
 export async function api(path, opts = {}) {
   const { method = "GET", body, form, raw } = opts;
@@ -123,6 +135,47 @@ export async function uploadFileDirect(toUserId, file, text) {
   });
 }
 
+export async function signInOtherGoogleAccount() {
+  if (!WEB_CLIENT_ID) {
+    throw new Error("Multi-account login needs GOOGLE_WEB_CLIENT_ID configured on the server");
+  }
+  const redirectUrl = chrome.identity.getRedirectURL();
+  const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const authUrl =
+    "https://accounts.google.com/o/oauth2/v2/auth?" +
+    new URLSearchParams({
+      client_id: WEB_CLIENT_ID,
+      redirect_uri: redirectUrl,
+      response_type: "token",
+      scope: "openid email profile",
+      prompt: "select_account",
+      state,
+    }).toString();
+
+  const responseUrl = await chrome.identity.launchWebAuthFlow({
+    url: authUrl,
+    interactive: true,
+  });
+  if (!responseUrl) throw new Error("Google sign-in was cancelled");
+  const hash = new URL(responseUrl).hash.slice(1);
+  const params = new URLSearchParams(hash);
+  if (params.get("state") !== state) throw new Error("Sign-in security check failed");
+  const accessToken = params.get("access_token");
+  if (!accessToken) throw new Error("Google sign-in was cancelled");
+
+  await chrome.storage.local.remove("token");
+  const res = await api("/auth/login", { method: "POST", body: { accessToken } });
+  await chrome.storage.local.set({
+    token: res.token,
+    user: res.user,
+    lastUser: { name: res.user.name, username: res.user.username, email: res.user.email },
+    cursor: -1,
+    reqCount: -1,
+  });
+  chrome.runtime.sendMessage({ type: "wake" }).catch(() => {});
+  return res.user;
+}
+
 export async function signOut() {
   try {
     await api("/me", { method: "DELETE" });
@@ -137,6 +190,17 @@ export async function signOut() {
       }
     } catch {}
   }
-  await chrome.storage.local.remove(["token", "user", "cursor", "reqCount", "activeFriend", "cachedFriends"]);
-  chrome.action.setBadgeText({ text: "" });
+  await chrome.storage.local.remove([
+    "token",
+    "user",
+    "cursor",
+    "reqCount",
+    "activeFriend",
+    "cachedFriends",
+    "cachedInbox",
+    "cachedSent",
+    "cachedIncoming",
+    "cachedOutgoing",
+  ]);
+  setExtensionBadge(0);
 }
