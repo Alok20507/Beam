@@ -1,5 +1,5 @@
 import { api, signOut, uploadFileDirect, setExtensionBadge, formatBadge, checkForUpdate, API_BASE, GOOGLE, WEB_CLIENT_ID } from "./api.js";
-import { h, icon, avatar, toast, fmtTime, fmtDayLabel, fmtDateTime, fmtChatTime, fmtSize, copyText, copyImageBlob, saveBlob, sig, host } from "./ui.js";
+import { h, icon, avatar, toast, fmtTime, fmtDayLabel, fmtDateTime, fmtChatTime, fmtSize, copyText, copyImageBlob, saveBlob, sig, host, shortLink } from "./ui.js";
 
 const $ = (s) => document.querySelector(s);
 const S = {
@@ -37,6 +37,7 @@ async function boot() {
   $("#chat-back").append(icon("back", 22));
   $("#chat-add-friend").append(icon("plus", 18));
   $("#send").append(icon("arrowUp", 18));
+  $("#signout").append(icon("logout", 16), "Sign out");
 
   setupLogin();
   const cached = await chrome.storage.local.get([
@@ -546,7 +547,7 @@ function chatBubble(s, grouped = false) {
     actions.push(h("button", {
       onclick: async () => {
         const ok = await copyText(s.text);
-        toast(ok ? "Copied to clipboard" : "Couldn't copy", ok ? "" : "bad");
+        toast(ok ? "Copied to clipboard" : "Couldn't copy", ok ? "ok" : "bad");
       },
     }, "Copy"));
   }
@@ -903,6 +904,7 @@ function renderInbox() {
   const box = $("#inbox-list");
   if (!box) return;
   box.replaceChildren();
+  box.className = "";
 
   const merged = [
     ...S.inbox.map((s) => ({ ...s, mine: false })),
@@ -924,7 +926,90 @@ function renderInbox() {
     return;
   }
 
-  for (const s of merged) box.append(vaultRow(s));
+  const photos = merged.filter((s) => s.kind === "file" && (s.mimeType || "").startsWith("image/") && s.size < 8 * 1024 * 1024);
+  const rest = merged.filter((s) => !photos.includes(s));
+
+  if (photos.length && (S.box === "all" || S.box === "file")) {
+    const grid = h("div", { class: "photo-grid" });
+    for (const s of photos) {
+      const tile = h("div", { class: "photo-tile", title: s.fileName || "image" });
+      const img = h("img", { alt: "" });
+      tile.append(img);
+      if (thumbs.has(s.id)) img.src = thumbs.get(s.id);
+      else
+        fetchBlob(s)
+          .then((b) => {
+            const u = URL.createObjectURL(b);
+            thumbs.set(s.id, u);
+            img.src = u;
+          })
+          .catch(() => {});
+
+      const delBtn = h("button", {
+        class: "del",
+        title: "Remove for you",
+        onclick: (e) => {
+          e.stopPropagation();
+          removeVaultShare(s);
+        },
+      }, icon("trash", 12));
+      tile.append(
+        h(
+          "div",
+          { class: "tile-ov" },
+          h("button", {
+            title: "Copy image",
+            onclick: async (e) => {
+              e.stopPropagation();
+              await copyImageBlob(await fetchBlob(s));
+              toast("Image copied", "ok");
+            },
+          }, icon("copy", 12)),
+          h("button", {
+            title: "Download",
+            onclick: async (e) => {
+              e.stopPropagation();
+              saveBlob(await fetchBlob(s), s.fileName);
+            },
+          }, icon("download", 12)),
+          delBtn,
+        ),
+      );
+      tile.onclick = async () => saveBlob(await fetchBlob(s), s.fileName);
+      grid.append(tile);
+    }
+    box.append(grid);
+  }
+
+  if (rest.length) {
+    const listWrap = h("div", { class: "vault-list" });
+    for (const s of rest) listWrap.append(vaultRow(s));
+    box.append(listWrap);
+  }
+}
+
+async function removeVaultShare(s) {
+  const prevInbox = S.inbox;
+  const prevSent = S.sent;
+  S.inbox = S.inbox.filter((x) => x.id !== s.id);
+  S.sent = S.sent.filter((x) => x.id !== s.id);
+  S.sigs.inbox = null;
+  S.sigs.chatThread = null;
+  S.sigs.chatList = null;
+  renderAll();
+  try {
+    await api(`/shares/${s.id}?scope=me`, { method: "DELETE" });
+    chrome.storage.local.set({ cachedInbox: S.inbox, cachedSent: S.sent }).catch(() => {});
+    toast("Removed for you", "ok");
+  } catch (e) {
+    S.inbox = prevInbox;
+    S.sent = prevSent;
+    S.sigs.inbox = null;
+    S.sigs.chatThread = null;
+    S.sigs.chatList = null;
+    renderAll();
+    err(e);
+  }
 }
 
 function vaultRow(s) {
@@ -948,10 +1033,10 @@ function vaultRow(s) {
     iconBox.append(icon(s.kind === "link" ? "link" : "file", 16));
   }
 
-  const title = s.kind === "link" ? host(s.text) : s.fileName || "file";
+  const title = s.kind === "link" ? shortLink(s.text) : s.fileName || "file";
   const whoLabel = (s.mine ? "To " : "") + (other ? "@" + other.username : "Unknown");
   const sizePart = s.kind === "file" ? ` · ${fmtSize(s.size)}` : "";
-  const meta = `${whoLabel}${sizePart} · ${fmtDateTime(s.createdAt)}`;
+  const meta = `${whoLabel}${sizePart} · ${fmtChatTime(s.createdAt)}`;
 
   const acts = h("div", { class: "vault-actions" });
   if (s.kind === "link") {
@@ -961,7 +1046,7 @@ function vaultRow(s) {
         title: "Copy link",
         onclick: async () => {
           const ok = await copyText(s.text);
-          toast(ok ? "Copied to clipboard" : "Couldn't copy", ok ? "" : "bad");
+          toast(ok ? "Copied to clipboard" : "Couldn't copy", ok ? "ok" : "bad");
         },
       }, icon("copy", 15)),
       h("button", { class: "iconbtn", title: "Open link", onclick: () => chrome.tabs.create({ url: s.text }) }, icon("open", 15)),
@@ -1266,22 +1351,7 @@ function setupMe() {
     h("span", { class: "tag" }, u.verified ? "✓ Verified with Google" : "Quick sign-in"),
   );
   $("#me-username").value = u.username || "";
-  $("#server-note").textContent = "Connected to " + API_BASE.replace(/^https?:\/\//, "");
-  $("#version-note").textContent = "Beam v" + chrome.runtime.getManifest().version + " · Smart sleep enabled";
-  // System notifications permission status + live test
-  const ns = $("#notif-status");
-  const nsub = $("#notif-sub");
-  if (ns && chrome.notifications && chrome.notifications.getPermissionLevel) {
-    chrome.notifications.getPermissionLevel((level) => {
-      if (level === "granted") {
-        ns.textContent = "Enabled in Chrome";
-        nsub.textContent = "System banners & chime are active.";
-      } else {
-        ns.textContent = "Blocked by Chrome / OS";
-        nsub.textContent = "Enable Google Chrome in System Settings → Notifications.";
-      }
-    });
-  }
+  $("#version-note").textContent = "v" + chrome.runtime.getManifest().version;
   $("#btn-check-update").onclick = async () => {
     const btn = $("#btn-check-update");
     btn.disabled = true;
@@ -1291,8 +1361,8 @@ function setupMe() {
     renderUpdateBanner();
     btn.disabled = false;
     btn.textContent = "Check for updates";
-    if (info) toast(`Beam v${info.version} is available`);
-    else toast("You're on the latest version");
+    if (info) toast(`Beam v${info.version} is available`, "ok");
+    else toast("You're up to date", "ok");
   };
 
   $("#me-save").onclick = async () => {
@@ -1304,7 +1374,7 @@ function setupMe() {
         user,
         lastUser: { name: user.name, username: user.username, email: user.email },
       });
-      toast("Name updated");
+      toast("Name updated", "ok");
     } catch (e) {
       $("#me-err").textContent = e.message;
     }

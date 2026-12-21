@@ -38,7 +38,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const call = await loadCall((await ctx.params).id, me.id);
   if (!call) return fail("Not found", 404);
   const { kind, payload } = (await req.json().catch(() => ({}))) as { kind?: string; payload?: string };
-  if (!kind || !["offer", "answer", "ice"].includes(kind) || typeof payload !== "string" || payload.length > 100_000)
+  if (!kind || !["offer", "answer", "ice", "takeover"].includes(kind) || typeof payload !== "string" || payload.length > 100_000)
     return fail("Bad signal");
   await db.insert(signals).values({ callId: call.id, fromUserId: me.id, kind, payload });
   return json({ ok: true });

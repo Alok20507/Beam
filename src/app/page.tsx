@@ -15,7 +15,7 @@ const features = [
   },
   {
     t: "Peer-to-Peer Screen Share",
-    d: "Share a tab, window, or full screen directly computer-to-computer. Works Mac ⇄ Windows ⇄ Linux with no meeting links.",
+    d: "Meet-style controls with mic mute, screen switch, invite multiple friends, and instant presenter handoff — no meeting links.",
   },
   {
     t: "Smart Alerts & Chime",
@@ -38,12 +38,12 @@ export default function Home() {
   return (
     <main className="min-h-screen bg-white text-[#1d1d1f]">
       <nav className="sticky top-0 z-20 border-b border-black/5 bg-white/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 text-sm">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-5 sm:px-8 lg:px-12 text-sm">
           <a href="#" className="flex shrink-0 items-center gap-2 font-semibold tracking-tight">
             <img src="/icon.png" alt="Beam" width={22} height={22} className="h-[22px] w-[22px] rounded-[6px]" />
             <span>Beam</span>
             <span className="hidden rounded-full bg-[#f5f5f7] px-2 py-0.5 text-[11px] font-medium text-[#6e6e73] sm:inline">
-              v1.0.6
+              v1.1.0
             </span>
           </a>
           <div className="flex items-center gap-3 sm:gap-6 text-[#6e6e73]">
@@ -59,7 +59,7 @@ export default function Home() {
         </div>
       </nav>
 
-      <section className="mx-auto max-w-5xl px-4 pb-16 pt-12 text-center sm:px-6 sm:pb-24 sm:pt-20">
+      <section className="mx-auto max-w-7xl px-5 pb-16 pt-12 text-center sm:px-8 sm:pb-24 sm:pt-20 lg:px-12">
         <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-[#f5f5f7] px-3.5 py-1 text-xs sm:text-sm font-medium text-[#6e6e73]">
           <span>For Chrome on Mac, Windows &amp; Linux</span>
         </div>
@@ -86,7 +86,7 @@ export default function Home() {
         </p>
 
         {/* 3-screen responsive extension preview */}
-        <div className="mt-12 grid place-items-center gap-6 sm:mt-16 lg:grid-cols-3 lg:items-stretch">
+        <div className="mx-auto mt-12 grid max-w-6xl place-items-center gap-7 sm:mt-16 lg:grid-cols-3 lg:items-stretch lg:gap-8">
           {/* Preview 1: Chats List */}
           <div className="mock text-left">
             <div className="flex items-center justify-between px-4 pb-2 pt-3.5">
@@ -270,7 +270,7 @@ export default function Home() {
       </section>
 
       <section id="features" className="bg-[#f5f5f7] py-16 sm:py-24">
-        <div className="mx-auto max-w-5xl px-4 sm:px-6">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8 lg:px-12">
           <h2 className="mb-3 text-center text-3xl font-bold tracking-tight sm:text-4xl md:text-5xl">
             Everything you share. One tap.
           </h2>
@@ -288,7 +288,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-5xl px-4 py-16 sm:px-6 sm:py-24">
+      <section className="mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-24 lg:px-12">
         <h2 className="mb-3 text-center text-3xl font-bold tracking-tight sm:text-4xl md:text-5xl">
           Connecting is effortless.
         </h2>
@@ -316,7 +316,7 @@ export default function Home() {
       </section>
 
       <section id="install" className="bg-[#08080a] py-16 text-white sm:py-24">
-        <div className="mx-auto max-w-5xl px-4 sm:px-6">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8 lg:px-12">
           <h2 className="mb-10 text-center text-3xl font-bold tracking-tight sm:mb-12 sm:text-4xl md:text-5xl">
             Install in four steps.
           </h2>
@@ -334,7 +334,7 @@ export default function Home() {
               href="/api/extension/download"
               className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 font-semibold text-black hover:opacity-85 sm:w-auto"
             >
-              Download beam-extension.zip (v1.0.6)
+              Download beam-extension.zip (v1.1.0)
             </a>
             <p className="mt-4 text-xs sm:text-sm text-[#98989f]">
               Send the same zip to your friends — works identically on Mac, Windows, and Linux.
@@ -345,7 +345,7 @@ export default function Home() {
 
       <footer className="border-t border-black/5 px-4 py-10 text-center text-xs sm:text-sm text-[#86868b]">
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-          <span>Beam v1.0.6 · Made for sharing fast.</span>
+          <span>Beam v1.1.0 · Made for sharing fast.</span>
           <span className="hidden sm:inline">·</span>
           <a href="/privacy" className="hover:text-black">Privacy</a>
           <span>·</span>

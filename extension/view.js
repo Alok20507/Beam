@@ -1,11 +1,28 @@
 import { api, API_BASE } from "./api.js";
 import { getIce, sendSignal, startSignalLoop } from "./rtc.js";
-import { copyImageBlob, saveBlob } from "./ui.js";
+import { icon, toast, copyImageBlob, saveBlob } from "./ui.js";
 
 const $ = (s) => document.querySelector(s);
 const callId = new URLSearchParams(location.search).get("call");
-let pc, stopLoop, ended = false, wasConnected = false;
+let pc, stopLoop, ended = false, wasConnected = false, callerInfo = null;
 const pending = [];
+
+function setStatus(t, ok = false) {
+  $("#status").textContent = t;
+  $("#live-dot").classList.toggle("ok", ok);
+}
+
+function renderViewerControls() {
+  const v = $("#video");
+  const mute = $("#btn-mute");
+  mute.replaceChildren(icon(v.muted ? "volumeOff" : "volume", 18));
+  mute.classList.toggle("off", v.muted);
+  $("#btn-takeover").replaceChildren(icon("screen", 17), "Share mine");
+  $("#copy-frame").replaceChildren(icon("copy", 17));
+  $("#save-frame").replaceChildren(icon("download", 17));
+  $("#fs").replaceChildren(icon("maximize", 17));
+  $("#leave").replaceChildren(icon("phoneOff", 17), "Leave");
+}
 
 function notifyCallEndKeepalive() {
   if (!callId || ended) return;
@@ -21,27 +38,28 @@ function notifyCallEndKeepalive() {
   });
 }
 
-function setStatus(t) {
-  $("#status").textContent = t;
-}
-
 function over(msg) {
   ended = true;
   stopLoop && stopLoop();
   pc && pc.close();
   $("#stage").classList.remove("hidden");
   $("#ask").classList.add("hidden");
-  setStatus(msg);
-  $(".live i").style.display = "none";
+  setStatus(msg, false);
+  $("#live-dot i").style.display = "none";
   $("#video").classList.add("hidden");
-  for (const id of ["fs", "copy-frame", "save-frame"]) $("#" + id).classList.add("hidden");
-  $("#leave").textContent = "Close tab";
+  $("#viewer-bar").replaceChildren();
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "btn";
+  closeBtn.textContent = "Close tab";
+  closeBtn.onclick = () => window.close();
+  $("#viewer-bar").append(closeBtn);
 }
 
 async function init() {
   if (!callId) return ($("#title").textContent = "Nothing to watch");
   try {
     const info = await api("/calls/" + callId);
+    callerInfo = info.caller;
     const who = info.caller.name || "@" + info.caller.username;
     if (info.role !== "callee") {
       $("#title").textContent = "This is your own share";
@@ -55,7 +73,7 @@ async function init() {
       return;
     }
     $("#title").textContent = who + " wants to share their screen";
-    $("#desc").textContent = "Only you will see it. You can leave at any time.";
+    $("#desc").textContent = "Only invited friends can watch. You can leave or share yours anytime.";
   } catch (e) {
     $("#title").textContent = "Couldn't open this";
     $("#desc").textContent = e.status === 401 ? "Open the Beam popup and sign in first." : e.message;
@@ -80,27 +98,28 @@ $("#accept").onclick = async () => {
   }
   $("#ask").classList.add("hidden");
   $("#stage").classList.remove("hidden");
+  renderViewerControls();
 
   const iceServers = await getIce();
   pc = new RTCPeerConnection({ iceServers });
   pc.ontrack = (e) => {
-    $("#video").srcObject = e.streams[0];
+    const v = $("#video");
+    if (e.streams && e.streams[0]) v.srcObject = e.streams[0];
   };
   pc.onicecandidate = (e) => e.candidate && sendSignal(callId, "ice", e.candidate.toJSON()).catch(() => {});
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === "connected") {
       wasConnected = true;
-      setStatus("Live");
+      setStatus("Live", true);
     } else if (pc.connectionState === "failed") {
       api("/calls/" + callId)
         .then((info) => {
-          if (info && info.status === "ended") over("Sharing ended");
-          else if (wasConnected) over("Sharing ended");
+          if ((info && info.status === "ended") || wasConnected) over("Sharing ended");
           else over("Connection failed. Networks may be blocking direct connections.");
         })
         .catch(() => over(wasConnected ? "Sharing ended" : "Connection failed. Networks may be blocking direct connections."));
     } else if (pc.connectionState === "disconnected") {
-      setStatus("Reconnecting…");
+      setStatus("Reconnecting…", false);
     }
   };
 
@@ -121,6 +140,25 @@ $("#accept").onclick = async () => {
   });
 };
 
+$("#btn-mute").onclick = () => {
+  const v = $("#video");
+  v.muted = !v.muted;
+  renderViewerControls();
+  toast(v.muted ? "Audio muted" : "Audio unmuted", v.muted ? "" : "ok");
+};
+
+$("#btn-takeover").onclick = () => {
+  if (!callerInfo) return;
+  // Meet/Zoom handoff: opens sharer tab with takeover=<callId> so old presenter stops cleanly
+  const target = chrome.runtime.getURL(
+    `screen.html?to=${encodeURIComponent(callerInfo.id)}&name=${encodeURIComponent(callerInfo.username || callerInfo.name || "friend")}&takeover=${encodeURIComponent(callId)}`,
+  );
+  ended = true;
+  stopLoop && stopLoop();
+  pc && pc.close();
+  location.href = target;
+};
+
 $("#leave").onclick = async () => {
   if (!ended && callId) {
     ended = true;
@@ -130,9 +168,7 @@ $("#leave").onclick = async () => {
   }
   window.close();
 };
-window.addEventListener("pagehide", notifyCallEndKeepalive);
-window.addEventListener("beforeunload", notifyCallEndKeepalive);
-$("#fs").onclick = () => $("#video").requestFullscreen();
+$("#fs").onclick = () => $("#video").requestFullscreen?.();
 
 function frameBlob() {
   const v = $("#video");
@@ -144,9 +180,11 @@ function frameBlob() {
 }
 $("#copy-frame").onclick = async () => {
   await copyImageBlob(await frameBlob());
-  setStatus("Screenshot copied to clipboard");
-  setTimeout(() => setStatus("Live"), 2000);
+  toast("Screenshot copied", "ok");
 };
 $("#save-frame").onclick = async () => saveBlob(await frameBlob(), "beam-screenshot.png");
+
+window.addEventListener("pagehide", notifyCallEndKeepalive);
+window.addEventListener("beforeunload", notifyCallEndKeepalive);
 
 init();

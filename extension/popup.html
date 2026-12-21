@@ -153,30 +153,24 @@
           <button class="btn" id="me-save">Save</button>
         </div>
         <div id="me-err" class="err"></div>
-        <div class="section-title">System notifications</div>
-        <div class="card">
-          <div id="notif-status" style="font-weight:600;font-size:13.5px">Checking…</div>
-          <div id="notif-sub" class="small">Alerts &amp; chime arrive through Chrome.</div>
-        </div>
         <div class="section-title">Tips</div>
-        <div class="card small" style="line-height:1.6">
-          • Right-click any text, link, image or page → <b>Send with Beam</b>.<br />
-          • Paste (Ctrl/⌘ + V) a screenshot straight into the box.<br />
-          • Drop files anywhere in this window.<br />
-          • Screen sharing opens in a new tab and works Mac ↔ Windows.
+        <div class="card small" style="line-height:1.65">
+          • Right-click any page, link, or image → <b>Send with Beam</b>.<br />
+          • Paste (⌘/Ctrl + V) screenshots straight into chat.<br />
+          • Drop files anywhere in Beam to send instantly.
         </div>
-        <div style="margin-top:18px"><button class="btn ghost block" id="signout">Sign out</button></div>
-        <p class="small" id="server-note" style="text-align:center;margin-top:12px"></p>
-        <p class="small" id="version-note" style="text-align:center;margin-top:4px"></p>
-        <div style="text-align:center;margin-top:4px">
-          <button class="btn ghost sm" id="btn-check-update">Check for updates</button>
+        <div style="margin-top:20px"><button class="btn signout block" id="signout"></button></div>
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px">
+          <span class="small" id="version-note"></span>
+          <span class="small" style="opacity:0.4">·</span>
+          <button class="small" id="btn-check-update" style="text-decoration:underline;text-underline-offset:3px">Check for updates</button>
         </div>
       </div>
     </div>
 
     <nav class="tabbar">
       <button data-tab="send" class="on"><span data-i="chat"></span>Chats<span class="badge hidden" id="b-inbox"></span></button>
-      <button data-tab="inbox"><span data-i="inbox"></span>Shared</button>
+      <button data-tab="inbox"><span data-i="shared"></span>Shared</button>
       <button data-tab="friends"><span data-i="friends"></span>Friends<span class="badge hidden" id="b-friends"></span></button>
     </nav>
   </section>

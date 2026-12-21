@@ -11,6 +11,6 @@ export async function GET(req: Request) {
     version,
     downloadUrl: `${origin}/api/extension/download`,
     pageUrl: origin,
-    notes: "Cleaned up Profile notifications row and added 3-screen extension showcase on the website.",
+    notes: "Meet-style screen share controls (mic mute, switch screen, invite friends, presenter handoff), cleaner Shared photo grid, minimal Profile, green Apple toasts, and widescreen website.",
   });
 }

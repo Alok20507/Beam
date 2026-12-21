@@ -6,25 +6,29 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body class="page viewer">
-  <div id="ask" class="card" style="background:#1c1c1e">
-    <div class="logo" style="margin:0 auto 14px;background:#f5f5f7"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"><rect x="6" y="8" width="28" height="19" rx="4"/><path d="M14 33h12M20 27v6"/></svg></div>
+  <div id="ask" class="card" style="background:#16161a">
+    <div class="logo" style="margin:0 auto 14px;padding:0;background:transparent">
+      <img src="icons/icon128.png" alt="Beam" style="width:100%;height:100%;display:block;border-radius:18px" />
+    </div>
     <h1 style="font-size:26px" id="title">Loading…</h1>
     <p class="sub" id="desc" style="margin:8px auto 20px"></p>
     <div class="bar" id="ask-bar" style="margin-top:0">
-      <button id="accept" class="btn lg">Watch</button>
+      <button id="accept" class="btn lg ok">Watch</button>
       <button id="decline" class="btn lg ghost">Decline</button>
     </div>
     <div id="err" class="err"></div>
   </div>
 
-  <div id="stage" class="hidden" style="width:100%">
-    <div class="live" style="justify-content:center;margin-bottom:10px"><i></i><span id="status">Connecting…</span></div>
+  <div id="stage" class="hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:8px">
+    <div class="live" id="live-dot"><i></i><span id="status">Connecting…</span></div>
     <video id="video" autoplay playsinline></video>
-    <div class="bar">
-      <button id="fs" class="btn ghost">Fullscreen</button>
-      <button id="copy-frame" class="btn ghost">Copy screenshot</button>
-      <button id="save-frame" class="btn ghost">Save screenshot</button>
-      <button id="leave" class="btn">Leave</button>
+    <div class="call-toolbar" id="viewer-bar">
+      <button id="btn-mute" class="ctrl-btn" title="Mute / Unmute audio"></button>
+      <button id="btn-takeover" class="ctrl-btn" title="Share your screen instead"></button>
+      <button id="copy-frame" class="ctrl-btn" title="Copy screenshot"></button>
+      <button id="save-frame" class="ctrl-btn" title="Save screenshot"></button>
+      <button id="fs" class="ctrl-btn" title="Fullscreen"></button>
+      <button id="leave" class="ctrl-btn hangup" title="Leave"></button>
     </div>
   </div>
   <script type="module" src="view.js"></script>
