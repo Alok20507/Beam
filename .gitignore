@@ -1,0 +1,22 @@
+# Dependencies & build
+node_modules
+.next
+out
+
+# Local uploads
+.uploads
+
+# Environment & secrets — NEVER commit these to GitHub
+.env
+.env.*
+!.env.example
+client_secret_*.json
+*.pem
+
+# Archives
+*.zip
+
+# OS files
+.DS_Store
+.neon
+tsconfig.tsbuildinfo

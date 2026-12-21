@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Share screen — Beam</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="page">
+  <div class="card" id="start-card">
+    <div class="logo" style="margin:0 auto 14px"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><rect x="6" y="8" width="28" height="19" rx="4"/><path d="M14 33h12M20 27v6"/></svg></div>
+    <h1 style="font-size:26px">Share your screen</h1>
+    <p class="sub" style="margin:8px auto 20px">with <b id="who"></b>. You pick exactly what they see — a tab, a window, or your whole screen.</p>
+    <button id="start" class="btn lg">Choose what to share</button>
+    <div id="err" class="err"></div>
+  </div>
+
+  <div id="live-card" class="hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:10px">
+    <div class="live"><i></i><span id="status">Waiting for them to accept…</span></div>
+    <video id="preview" autoplay muted playsinline></video>
+    <div class="bar"><button id="stop" class="btn danger" style="background:var(--danger);color:#fff">Stop sharing</button></div>
+    <p class="small">Tip: if your friend is on a different network and it won't connect, ask the host to set a TURN server.</p>
+  </div>
+  <script type="module" src="screen.js"></script>
+</body>
+</html>

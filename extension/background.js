@@ -1,0 +1,196 @@
+import { api } from "./api.js";
+
+const ICON = "icons/icon128.png";
+let looping = false;
+let menuSig = "";
+const linkByNotif = new Map();
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function notify(id, title, message, extra = {}) {
+  chrome.notifications.create(id, { type: "basic", iconUrl: ICON, title, message, priority: 2, ...extra });
+}
+
+const who = (u) => (u && (u.name || (u.username ? "@" + u.username : ""))) || "A friend";
+
+/* ---------- context menu: "Send with Beam" ---------- */
+async function refreshMenus(force) {
+  const { token } = await chrome.storage.local.get("token");
+  let friends = [];
+  if (token) {
+    try {
+      friends = (await api("/friends")).friends;
+    } catch {}
+  }
+  const s = JSON.stringify(friends.map((f) => f.id + f.username)) + !!token;
+  if (!force && s === menuSig) return;
+  menuSig = s;
+  await chrome.contextMenus.removeAll();
+  const contexts = ["selection", "link", "image", "page"];
+  chrome.contextMenus.create({ id: "beam-root", title: "Send with Beam", contexts });
+  if (!token) {
+    chrome.contextMenus.create({ id: "beam-none", parentId: "beam-root", title: "Sign in from the Beam icon first", contexts, enabled: false });
+  } else if (!friends.length) {
+    chrome.contextMenus.create({ id: "beam-none", parentId: "beam-root", title: "Add a friend in Beam first", contexts, enabled: false });
+  } else {
+    for (const f of friends.slice(0, 15)) {
+      chrome.contextMenus.create({ id: "friend:" + f.id, parentId: "beam-root", title: "@" + f.username, contexts });
+    }
+  }
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  const id = String(info.menuItemId);
+  if (!id.startsWith("friend:")) return;
+  const form = new FormData();
+  form.set("toUserId", id.slice(7));
+  let label = "link";
+  if (info.mediaType === "image" && info.srcUrl) {
+    try {
+      const blob = await (await fetch(info.srcUrl)).blob();
+      const ext = (blob.type.split("/")[1] || "png").split("+")[0];
+      form.set("file", blob, "image." + ext);
+      label = "image";
+    } catch {
+      form.set("text", info.srcUrl);
+    }
+  } else if (info.linkUrl) form.set("text", info.linkUrl);
+  else if (info.selectionText) {
+    form.set("text", info.selectionText);
+    label = "text";
+  } else form.set("text", info.pageUrl || (tab && tab.url) || "");
+  try {
+    await api("/shares", { method: "POST", form });
+    notify("sent:" + Date.now(), "Sent with Beam", "Your " + label + " is on its way.", { priority: 0 });
+  } catch (e) {
+    notify("fail:" + Date.now(), "Couldn't send", e.message, { priority: 0 });
+  }
+});
+
+/* ---------- event loop (long-poll) ---------- */
+async function loop() {
+  if (looping) return;
+  looping = true;
+  const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(() => {}), 20000);
+  let tick = 0;
+  try {
+    while (true) {
+      const st = await chrome.storage.local.get(["token", "cursor", "reqCount"]);
+      if (!st.token) break;
+      const started = Date.now();
+      const seen = (await chrome.storage.session.get("seen")).seen || [];
+      const qs = new URLSearchParams({
+        since: String(st.cursor ?? -1),
+        reqCount: String(st.reqCount ?? -1),
+        seenCalls: seen.join(","),
+        wait: "20",
+      });
+      let data;
+      try {
+        data = await api("/sync?" + qs);
+      } catch (e) {
+        if (e.status === 401) break;
+        await sleep(5000);
+        continue;
+      }
+
+      await chrome.storage.local.set({ cursor: data.cursor });
+
+      // incoming files / links / text
+      const list = data.shares;
+      if (list.length > 3) {
+        notify("share:multi", "Beam", `${list.length} new items from your friends`);
+      } else {
+        for (const s of list) {
+          const kindWord = s.kind === "file" ? "a file" : s.kind === "link" ? "a link" : "a message";
+          const body = s.kind === "file" ? s.fileName : (s.text || "").slice(0, 120);
+          if (s.kind === "link") linkByNotif.set("share:" + s.id, s.text);
+          notify("share:" + s.id, `${who(s.from)} sent you ${kindWord}`, body || "Open Beam to view it");
+        }
+      }
+
+      // incoming screen shares
+      for (const c of data.calls) {
+        seen.push(c.id);
+        notify("call:" + c.id, `${who(c.from)} wants to share their screen`, "Click to watch", {
+          requireInteraction: true,
+          buttons: [{ title: "Watch" }, { title: "Decline" }],
+        });
+      }
+      if (data.calls.length) await chrome.storage.session.set({ seen: seen.slice(-30) });
+
+      // friend requests
+      const prev = st.reqCount ?? -1;
+      if (prev >= 0 && data.requests.length > prev) {
+        const n = data.requests[data.requests.length - 1];
+        notify("req:" + n.friendshipId, "New friend request", `${who(n)} wants to connect on Beam`);
+      }
+      await chrome.storage.local.set({ reqCount: data.requests.length });
+
+      const badge = data.unread + data.requests.length;
+      chrome.action.setBadgeBackgroundColor({ color: "#000000" });
+      chrome.action.setBadgeTextColor?.({ color: "#ffffff" });
+      chrome.action.setBadgeText({ text: badge ? String(badge) : "" });
+
+      if (tick++ % 6 === 0) refreshMenus(false);
+
+      const elapsed = Date.now() - started;
+      if (elapsed < 1000) await sleep(1000 - elapsed);
+    }
+  } finally {
+    clearInterval(keepAlive);
+    looping = false;
+  }
+}
+
+function openWatch(callId) {
+  chrome.tabs.create({ url: chrome.runtime.getURL("view.html?call=" + callId) });
+}
+
+chrome.notifications.onClicked.addListener((id) => {
+  chrome.notifications.clear(id);
+  if (id.startsWith("call:")) return openWatch(id.slice(5));
+  if (linkByNotif.has(id)) return chrome.tabs.create({ url: linkByNotif.get(id) });
+  chrome.action.openPopup?.().catch(() => {});
+});
+
+chrome.notifications.onButtonClicked.addListener(async (id, idx) => {
+  chrome.notifications.clear(id);
+  if (!id.startsWith("call:")) return;
+  const callId = id.slice(5);
+  if (idx === 0) openWatch(callId);
+  else {
+    try {
+      await api(`/calls/${callId}`, { method: "POST", body: { action: "decline" } });
+    } catch {}
+  }
+});
+
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "wake") loop();
+});
+
+function boot() {
+  chrome.alarms.create("wake", { periodInMinutes: 0.5 });
+  refreshMenus(true);
+  loop();
+}
+
+chrome.runtime.onInstalled.addListener(boot);
+chrome.runtime.onStartup.addListener(boot);
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "wake") {
+    refreshMenus(true);
+    loop();
+  }
+  if (msg && msg.type === "menus") refreshMenus(true);
+});
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area === "local" && ch.token) {
+    refreshMenus(true);
+    if (ch.token.newValue) loop();
+  }
+});
+
+// service worker may have been restarted by an alarm/event
+loop();
