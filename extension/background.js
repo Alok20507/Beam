@@ -1,4 +1,4 @@
-import { api, signIn, signInOtherGoogleAccount, setExtensionBadge } from "./api.js";
+import { api, signIn, signInOtherGoogleAccount, setExtensionBadge, checkForUpdate } from "./api.js";
 
 const ICON = "icons/icon128.png";
 let looping = false;
@@ -39,13 +39,34 @@ async function ensureOffscreen() {
   }
 }
 
-async function playTone(force = false) {
-  if (!force) {
-    const { soundEnabled = true } = await chrome.storage.local.get("soundEnabled");
-    if (!soundEnabled) return;
-  }
+async function playTone() {
   const ok = await ensureOffscreen();
-  if (ok) chrome.runtime.sendMessage({ type: "play-tone" }).catch(() => {});
+  if (!ok) return;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "play-tone" });
+      if (res && res.ok) return;
+    } catch {}
+    await sleep(140);
+  }
+}
+
+async function notifyUpdateIfNeeded() {
+  const { lastUpdateCheck = 0, notifiedVersion = "" } = await chrome.storage.local.get([
+    "lastUpdateCheck",
+    "notifiedVersion",
+  ]);
+  if (Date.now() - lastUpdateCheck < 30 * 60 * 1000) return;
+  const info = await checkForUpdate();
+  if (info && info.version !== notifiedVersion) {
+    await chrome.storage.local.set({ notifiedVersion: info.version });
+    linkByNotif.set("update:" + info.version, info.downloadUrl || info.pageUrl);
+    notify(
+      "update:" + info.version,
+      `Beam v${info.version} is available`,
+      "Click to download the latest version.",
+    );
+  }
 }
 
 function notify(id, title, message, extra = {}) {
@@ -116,7 +137,7 @@ async function loop() {
   let tick = 0;
   try {
     while (true) {
-      const st = await chrome.storage.local.get(["token", "cursor", "reqCount"]);
+      const st = await chrome.storage.local.get(["token", "cursor", "reqCount", "prevUnread"]);
       if (!st.token) break;
       const started = Date.now();
       const seen = (await chrome.storage.session.get("seen")).seen || [];
@@ -171,13 +192,22 @@ async function loop() {
         const n = data.requests[data.requests.length - 1];
         notify("req:" + n.friendshipId, "New friend request", `${who(n)} wants to connect on Beam`);
       }
-      await chrome.storage.local.set({ reqCount: data.requests.length });
 
-      if (shouldChime) playTone(false);
+      // Also chime whenever unread count rises (covers account-switch & missed-cursor edge cases)
+      const prevUnread = st.prevUnread ?? -1;
+      if (prevUnread >= 0 && data.unread > prevUnread) {
+        shouldChime = true;
+      }
+
+      await chrome.storage.local.set({ reqCount: data.requests.length, prevUnread: data.unread });
+
+      if (shouldChime) playTone();
 
       setExtensionBadge(data.unread + data.requests.length);
 
-      if (tick++ % 6 === 0) refreshMenus(false);
+      if (tick % 6 === 0) refreshMenus(false);
+      if (tick % 120 === 0) notifyUpdateIfNeeded();
+      tick++;
 
       const elapsed = Date.now() - started;
       const interval = 5000;
@@ -219,6 +249,7 @@ chrome.alarms.onAlarm.addListener((a) => {
 function boot() {
   chrome.alarms.create("wake", { periodInMinutes: 0.5 });
   refreshMenus(true);
+  notifyUpdateIfNeeded();
   loop();
 }
 
@@ -240,9 +271,6 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
     })();
     return true;
-  }
-  if (msg && msg.type === "test-tone") {
-    playTone(true);
   }
   if (msg && msg.type === "wake") {
     refreshMenus(true);

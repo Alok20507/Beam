@@ -48,34 +48,55 @@
       </div>
       <button id="top-avatar" class="iconbtn" style="width:auto;height:auto" title="Account"></button>
     </div>
+    <div id="update-slot"></div>
     <div id="banner-slot"></div>
 
     <div class="content">
-      <!-- SEND -->
+      <!-- CHATS -->
       <div id="tab-send">
         <div id="send-loading" class="empty">
           <div class="spin" style="margin:0 auto"></div>
         </div>
         <div id="send-empty" class="empty hidden">
           <h2>No friends yet</h2>
-          <p>Add a friend by name or 4-digit code to start sharing.</p>
+          <p>Add a friend by name or 4-digit code to start chatting and sharing.</p>
           <button class="btn" id="go-friends">Add a friend</button>
         </div>
-        <div id="composer" class="hidden">
-          <div class="section-title" style="margin-top:6px">To</div>
-          <div id="chips" class="chips"></div>
-          <div class="composer">
+
+        <!-- Chat list (WhatsApp / Apple Messages style) -->
+        <div id="chat-list-view" class="hidden">
+          <div class="section-title" style="margin-top:6px">
+            <span>Chats</span>
+            <button class="iconbtn" id="chat-add-friend" title="Add a friend" style="width:26px;height:26px"></button>
+          </div>
+          <div id="chat-list" class="chat-list"></div>
+        </div>
+
+        <!-- Open conversation -->
+        <div id="chat-view" class="hidden">
+          <div class="chat-head">
+            <button class="iconbtn" id="chat-back" title="Back"></button>
+            <div id="chat-avatar"></div>
+            <div class="grow">
+              <div class="nm" id="chat-name"></div>
+              <div class="st" id="chat-status"></div>
+            </div>
+            <button class="iconbtn" id="a-screen" title="Share screen"></button>
+          </div>
+          <div id="chat-thread" class="chat-thread"></div>
+          <div class="chat-composer-wrap">
             <div id="files" class="files hidden"></div>
-            <textarea id="msg" placeholder="Type, paste a link, or drop a file…"></textarea>
+            <div class="quick-strip">
+              <button class="qpill" id="a-clip"></button>
+              <button class="qpill" id="a-tab"></button>
+              <button class="qpill" id="a-file"></button>
+            </div>
+            <div class="chat-input-row">
+              <textarea id="msg" rows="1" placeholder="Message, link, or paste screenshot…"></textarea>
+              <button id="send" class="send-circle" title="Send"></button>
+            </div>
+            <input type="file" id="file-input" multiple class="hidden" />
           </div>
-          <div class="actions">
-            <button class="action" id="a-clip"></button>
-            <button class="action" id="a-tab"></button>
-            <button class="action" id="a-file"></button>
-            <button class="action" id="a-screen"></button>
-          </div>
-          <input type="file" id="file-input" multiple class="hidden" />
-          <button id="send" class="btn lg block">Send</button>
         </div>
       </div>
 
@@ -129,17 +150,6 @@
           <button class="btn" id="me-save">Save</button>
         </div>
         <div id="me-err" class="err"></div>
-        <div class="section-title">Notifications</div>
-        <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-          <div>
-            <div style="font-weight:600">Message tone</div>
-            <div class="small">Play a soft chime for new messages &amp; calls</div>
-          </div>
-          <div style="display:flex;align-items:center;gap:6px">
-            <button class="btn ghost sm" id="tone-test" title="Play sound">Test</button>
-            <button class="btn sm" id="tone-toggle">On</button>
-          </div>
-        </div>
         <div class="section-title">Tips</div>
         <div class="card small" style="line-height:1.6">
           • Right-click any text, link, image or page → <b>Send with Beam</b>.<br />
@@ -149,11 +159,15 @@
         </div>
         <div style="margin-top:18px"><button class="btn ghost block" id="signout">Sign out</button></div>
         <p class="small" id="server-note" style="text-align:center;margin-top:12px"></p>
+        <p class="small" id="version-note" style="text-align:center;margin-top:4px"></p>
+        <div style="text-align:center;margin-top:4px">
+          <button class="btn ghost sm" id="btn-check-update">Check for updates</button>
+        </div>
       </div>
     </div>
 
     <nav class="tabbar">
-      <button data-tab="send" class="on"><span data-i="send"></span>Send</button>
+      <button data-tab="send" class="on"><span data-i="chat"></span>Chats</button>
       <button data-tab="inbox"><span data-i="inbox"></span>Inbox<span class="badge hidden" id="b-inbox"></span></button>
       <button data-tab="friends"><span data-i="friends"></span>Friends<span class="badge hidden" id="b-friends"></span></button>
     </nav>

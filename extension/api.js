@@ -7,6 +7,31 @@ export function formatBadge(n) {
   return n > 3 ? "3+" : String(n);
 }
 
+export function compareVersions(a, b) {
+  const pa = String(a || "0").split(".").map((x) => parseInt(x, 10) || 0);
+  const pb = String(b || "0").split(".").map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+export async function checkForUpdate() {
+  try {
+    const res = await fetch(API_BASE + "/api/version", { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const current = chrome.runtime.getManifest().version;
+    const hasUpdate = Boolean(data.version && compareVersions(data.version, current) > 0);
+    const info = hasUpdate ? { ...data, current } : null;
+    await chrome.storage.local.set({ updateAvailable: info, lastUpdateCheck: Date.now() });
+    return info;
+  } catch {
+    return null;
+  }
+}
+
 export async function setExtensionBadge(n) {
   const text = formatBadge(n);
   chrome.action.setBadgeBackgroundColor({ color: "#ff3b30" });
@@ -85,6 +110,7 @@ export async function signIn(manualEmail, opts = {}) {
     lastUser: { name: res.user.name, username: res.user.username, email: res.user.email },
     cursor: -1,
     reqCount: -1,
+    prevUnread: -1,
   });
   chrome.runtime.sendMessage({ type: "wake" }).catch(() => {});
   return res.user;
@@ -171,6 +197,7 @@ export async function signInOtherGoogleAccount() {
     lastUser: { name: res.user.name, username: res.user.username, email: res.user.email },
     cursor: -1,
     reqCount: -1,
+    prevUnread: -1,
   });
   chrome.runtime.sendMessage({ type: "wake" }).catch(() => {});
   return res.user;
@@ -195,6 +222,7 @@ export async function signOut() {
     "user",
     "cursor",
     "reqCount",
+    "prevUnread",
     "activeFriend",
     "cachedFriends",
     "cachedInbox",

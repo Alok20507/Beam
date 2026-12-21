@@ -17,6 +17,9 @@ export function h(tag, attrs, ...kids) {
 
 const ICONS = {
   send: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7Z"/>',
+  chat: '<path d="M21 12a8.5 8.5 0 0 1-12.3 7.6L4 21l1.4-4.7A8.5 8.5 0 1 1 21 12Z"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  arrowUp: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   inbox: '<path d="M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6l2-8Z"/>',
   friends: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.8c2 .6 3.2 2.3 3.5 5.2"/>',
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/>',
@@ -79,6 +82,42 @@ export function timeAgo(d) {
   if (s < 3600) return Math.floor(s / 60) + "m";
   if (s < 86400) return Math.floor(s / 3600) + "h";
   return Math.floor(s / 86400) + "d";
+}
+
+function sameDay(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+export function fmtTime(d) {
+  const dt = new Date(d);
+  return dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+export function fmtDayLabel(d) {
+  const dt = new Date(d);
+  const now = new Date();
+  if (sameDay(dt, now)) return "Today";
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (sameDay(dt, y)) return "Yesterday";
+  const opts = dt.getFullYear() === now.getFullYear()
+    ? { month: "short", day: "numeric" }
+    : { month: "short", day: "numeric", year: "numeric" };
+  return dt.toLocaleDateString([], opts);
+}
+
+export function fmtDateTime(d) {
+  return `${fmtDayLabel(d)}, ${fmtTime(d)}`;
+}
+
+export function fmtChatTime(d) {
+  const dt = new Date(d);
+  const now = new Date();
+  if (sameDay(dt, now)) return fmtTime(dt);
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (sameDay(dt, y)) return "Yesterday";
+  return dt.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 export function fmtSize(n) {
