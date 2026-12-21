@@ -42,10 +42,10 @@
   <!-- Main -->
   <section id="v-main" class="screen hidden">
     <div class="topbar">
-      <div class="brand" style="display:flex;align-items:center;gap:8px">
+      <button id="brand-link" class="brand brand-btn" title="Open Beam website">
         <img src="icons/icon32.png" alt="Beam" width="22" height="22" style="width:22px;height:22px;border-radius:6px;display:block" />
         Beam
-      </div>
+      </button>
       <button id="top-avatar" class="iconbtn" style="width:auto;height:auto" title="Account"></button>
     </div>
     <div id="update-slot"></div>
@@ -100,13 +100,14 @@
         </div>
       </div>
 
-      <!-- INBOX -->
+      <!-- SHARED (compact files, photos & links vault) -->
       <div id="tab-inbox" class="hidden">
         <div class="seg" style="margin:6px 0 12px">
-          <button id="seg-inbox" class="on">Received</button>
-          <button id="seg-sent">Sent</button>
+          <button id="seg-all" class="on">All</button>
+          <button id="seg-files">Files</button>
+          <button id="seg-links">Links</button>
         </div>
-        <div id="inbox-list"></div>
+        <div id="inbox-list" class="vault-list"></div>
       </div>
 
       <!-- FRIENDS -->
@@ -167,8 +168,8 @@
     </div>
 
     <nav class="tabbar">
-      <button data-tab="send" class="on"><span data-i="chat"></span>Chats</button>
-      <button data-tab="inbox"><span data-i="inbox"></span>Inbox<span class="badge hidden" id="b-inbox"></span></button>
+      <button data-tab="send" class="on"><span data-i="chat"></span>Chats<span class="badge hidden" id="b-inbox"></span></button>
+      <button data-tab="inbox"><span data-i="inbox"></span>Shared</button>
       <button data-tab="friends"><span data-i="friends"></span>Friends<span class="badge hidden" id="b-friends"></span></button>
     </nav>
   </section>

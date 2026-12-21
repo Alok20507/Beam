@@ -203,6 +203,7 @@ function setupMain() {
   mainReady = true;
 
   for (const b of document.querySelectorAll(".tabbar button")) b.onclick = () => setTab(b.dataset.tab);
+  $("#brand-link").onclick = () => chrome.tabs.create({ url: API_BASE });
   $("#top-avatar").onclick = () => setTab("me");
   $("#go-friends").onclick = () => setTab("friends");
   $("#chat-add-friend").onclick = () => setTab("friends");
@@ -213,7 +214,7 @@ function setupMain() {
   setupFriends();
   setupMe();
 
-  // Render cached avatar & active Chats/Inbox/Friends state immediately on frame 1
+  // Render cached avatar & active Chats/Shared/Friends state immediately on frame 1
   if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 30));
   renderUpdateBanner();
   renderAll();
@@ -232,7 +233,6 @@ function setTab(t) {
   if (t === "inbox") {
     S.sigs.inbox = null;
     renderInbox();
-    if (S.box === "inbox") markRead();
   }
   if (t === "friends") loadCode();
   if (t === "send") renderSendState();
@@ -270,7 +270,6 @@ async function refresh() {
       })
       .catch(() => {});
     renderAll();
-    if (S.tab === "inbox" && S.box === "inbox") markRead();
     if (S.tab === "send" && S.chatOpen && S.to) markRead(S.to);
   } catch (e) {
     if (e.status === 401) location.reload();
@@ -314,14 +313,13 @@ function renderSendState() {
 function renderAll() {
   if (changed("chatList", [S.friends, S.inbox, S.sent])) renderChatList();
   if (S.chatOpen && S.to && changed("chatThread", [S.to, S.friends, S.inbox, S.sent])) renderChatThread(false);
-  if (changed("inbox", [S.box, S.box === "inbox" ? S.inbox : S.sent])) renderInbox();
+  if (changed("inbox", [S.box, S.inbox, S.sent])) renderInbox();
   if (changed("friendsTab", [S.friends, S.incoming, S.outgoing])) renderFriends();
   if (changed("banner", S.calls)) renderBanner();
   const unread = S.inbox.filter((s) => !s.read).length;
-  const shownUnread = S.tab === "inbox" && S.box === "inbox" ? 0 : unread;
-  badge("#b-inbox", shownUnread);
+  badge("#b-inbox", unread);
   badge("#b-friends", S.incoming.length);
-  setExtensionBadge(shownUnread + S.incoming.length);
+  setExtensionBadge(unread + S.incoming.length);
   if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 30));
   renderSendState();
 }
@@ -426,9 +424,12 @@ function renderChatThread(forceScroll) {
   const f = S.friends.find((x) => x.id === S.to);
   if (!f) return closeChat();
 
+  const sameLabel = f.name && f.username && f.name.trim().toLowerCase() === f.username.trim().toLowerCase();
   $("#chat-avatar").replaceChildren(avatar(f, 34, true));
-  $("#chat-name").textContent = f.name || "@" + f.username;
-  $("#chat-status").textContent = f.online ? "Online · @" + f.username : "@" + f.username;
+  $("#chat-name").textContent = sameLabel ? "@" + f.username : f.name || "@" + f.username;
+  $("#chat-status").textContent = f.online
+    ? sameLabel ? "Online" : `Online · @${f.username}`
+    : sameLabel ? "Offline" : `@${f.username}`;
 
   const thread = $("#chat-thread");
   const nearBottom = forceScroll || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 90;
@@ -448,13 +449,17 @@ function renderChatThread(forceScroll) {
   }
 
   let lastDay = "";
+  let prevMine = null;
   for (const s of msgs) {
     const day = fmtDayLabel(s.createdAt);
     if (day !== lastDay) {
       lastDay = day;
+      prevMine = null;
       thread.append(h("div", { class: "day-sep" }, day));
     }
-    thread.append(chatBubble(s));
+    const grouped = prevMine === s.mine;
+    prevMine = s.mine;
+    thread.append(chatBubble(s, grouped));
   }
 
   if (nearBottom) {
@@ -464,8 +469,9 @@ function renderChatThread(forceScroll) {
   }
 }
 
-function chatBubble(s) {
+function chatBubble(s, grouped = false) {
   const bubbleBody = [];
+  const isCard = s.kind !== "text";
   if (s.kind === "text") {
     bubbleBody.push(document.createTextNode(s.text || ""));
   } else if (s.kind === "link") {
@@ -475,6 +481,7 @@ function chatBubble(s) {
         { class: "linkcard", style: "cursor:pointer", onclick: () => chrome.tabs.create({ url: s.text }) },
         icon("link", 16),
         h("div", { class: "t" }, h("div", { style: "font-weight:600" }, host(s.text)), h("div", { class: "small" }, s.text)),
+        icon("open", 13),
       ),
     );
   } else {
@@ -500,7 +507,7 @@ function chatBubble(s) {
         h("div", { class: "t" }, h("div", { style: "font-weight:600" }, s.fileName || "file"), h("div", { class: "small" }, fmtSize(s.size))),
       ),
     );
-    if (s.text) bubbleBody.push(h("div", { style: "margin-top:6px" }, s.text));
+    if (s.text) bubbleBody.push(h("div", { class: "caption" }, s.text));
   }
 
   const actions = [];
@@ -535,9 +542,9 @@ function chatBubble(s) {
 
   return h(
     "div",
-    { class: "bubble-row " + (s.mine ? "me" : "them") },
-    h("div", { class: "bubble" }, bubbleBody),
-    h("div", { class: "bubble-meta" }, h("span", {}, fmtTime(s.createdAt)), actions),
+    { class: `bubble-row ${s.mine ? "me" : "them"}${grouped ? " grouped" : ""}` },
+    h("div", { class: `bubble ${isCard ? "card-b" : "text-b"}` }, bubbleBody),
+    h("div", { class: "bubble-meta" }, h("span", {}, fmtTime(s.createdAt)), h("div", { class: "bubble-actions" }, actions)),
   );
 }
 
@@ -729,19 +736,20 @@ function startScreen(f) {
   });
 }
 
-/* ================= INBOX ================= */
+/* ================= SHARED VAULT (compact files, photos & links) ================= */
 function setupInbox() {
-  const set = (box) => {
-    S.box = box;
-    $("#seg-inbox").classList.toggle("on", box === "inbox");
-    $("#seg-sent").classList.toggle("on", box === "sent");
+  S.box = "all";
+  const set = (filter) => {
+    S.box = filter;
+    $("#seg-all").classList.toggle("on", filter === "all");
+    $("#seg-files").classList.toggle("on", filter === "file");
+    $("#seg-links").classList.toggle("on", filter === "link");
     S.sigs.inbox = null;
     renderInbox();
-    if (box === "inbox") markRead();
-    refresh();
   };
-  $("#seg-inbox").onclick = () => set("inbox");
-  $("#seg-sent").onclick = () => set("sent");
+  $("#seg-all").onclick = () => set("all");
+  $("#seg-files").onclick = () => set("file");
+  $("#seg-links").onclick = () => set("link");
 }
 
 async function markRead(fromUserId) {
@@ -753,7 +761,7 @@ async function markRead(fromUserId) {
   chrome.storage.local.set({ cachedInbox: S.inbox }).catch(() => {});
   const remaining = S.inbox.filter((s) => !s.read).length;
   setExtensionBadge(remaining + S.incoming.length);
-  badge("#b-inbox", S.tab === "inbox" && S.box === "inbox" ? 0 : remaining);
+  badge("#b-inbox", remaining);
   try {
     await api("/shares/read", {
       method: "POST",
@@ -769,103 +777,86 @@ async function fetchBlob(share) {
 
 function renderInbox() {
   const box = $("#inbox-list");
-  const list = S.box === "inbox" ? S.inbox : S.sent;
+  if (!box) return;
   box.replaceChildren();
-  if (!list.length) {
+
+  const merged = [
+    ...S.inbox.map((s) => ({ ...s, mine: false })),
+    ...S.sent.map((s) => ({ ...s, mine: true })),
+  ]
+    .filter((s) => s.kind === "file" || s.kind === "link")
+    .filter((s) => S.box === "all" || s.kind === S.box)
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  if (!merged.length) {
     box.append(
-      h("div", { class: "empty" }, h("h2", {}, S.box === "inbox" ? "Nothing yet" : "Nothing sent"), h("p", {}, S.box === "inbox" ? "Things your friends send you will show up here." : "Items you send will be listed here.")),
+      h(
+        "div",
+        { class: "empty" },
+        h("h2", {}, S.box === "file" ? "No files yet" : S.box === "link" ? "No links yet" : "Nothing shared yet"),
+        h("p", {}, "Files, photos and links from your chats appear here neatly."),
+      ),
     );
     return;
   }
-  for (const s of list) box.append(shareCard(s));
+
+  for (const s of merged) box.append(vaultRow(s));
 }
 
-function shareCard(s) {
-  const other = S.box === "inbox" ? s.from : s.to;
-  const unread = S.box === "inbox" && !s.read;
-  const body = [];
+function vaultRow(s) {
+  const other = s.mine ? s.to : s.from;
+  const iconBox = h("div", { class: "vault-icon" });
+  const isImg = s.kind === "file" && (s.mimeType || "").startsWith("image/");
 
-  if (s.kind === "text") {
-    body.push(h("div", { class: "body" + (s.text.length < 160 ? " short" : "") }, s.text));
-  } else if (s.kind === "link") {
-    body.push(
-      h(
-        "div",
-        { class: "linkcard" },
-        icon("link", 20),
-        h("div", { class: "t" }, h("div", { style: "font-weight:600" }, host(s.text)), h("div", { class: "small" }, s.text)),
-      ),
+  if (isImg && s.size < 8 * 1024 * 1024) {
+    const img = h("img", { alt: "" });
+    iconBox.append(img);
+    if (thumbs.has(s.id)) img.src = thumbs.get(s.id);
+    else
+      fetchBlob(s)
+        .then((b) => {
+          const u = URL.createObjectURL(b);
+          thumbs.set(s.id, u);
+          img.src = u;
+        })
+        .catch(() => iconBox.replaceChildren(icon("file", 16)));
+  } else {
+    iconBox.append(icon(s.kind === "link" ? "link" : "file", 16));
+  }
+
+  const title = s.kind === "link" ? host(s.text) : s.fileName || "file";
+  const whoLabel = (s.mine ? "To " : "") + (other ? "@" + other.username : "Unknown");
+  const sizePart = s.kind === "file" ? ` · ${fmtSize(s.size)}` : "";
+  const meta = `${whoLabel}${sizePart} · ${fmtDateTime(s.createdAt)}`;
+
+  const acts = h("div", { class: "vault-actions" });
+  if (s.kind === "link") {
+    acts.append(
+      h("button", { class: "iconbtn", title: "Copy link", onclick: async () => { await navigator.clipboard.writeText(s.text); toast("Copied"); } }, icon("copy", 15)),
+      h("button", { class: "iconbtn", title: "Open link", onclick: () => chrome.tabs.create({ url: s.text }) }, icon("open", 15)),
     );
   } else {
-    const isImg = (s.mimeType || "").startsWith("image/");
-    if (isImg && s.size < 8 * 1024 * 1024) {
-      const img = h("img", { class: "thumb", alt: s.fileName });
-      body.push(img);
-      if (thumbs.has(s.id)) img.src = thumbs.get(s.id);
-      else
-        fetchBlob(s)
-          .then((b) => {
-            const u = URL.createObjectURL(b);
-            thumbs.set(s.id, u);
-            img.src = u;
-          })
-          .catch(() => img.remove());
+    if (isImg) {
+      acts.append(
+        h("button", { class: "iconbtn", title: "Copy image", onclick: async () => { await copyImageBlob(await fetchBlob(s)); toast("Image copied"); } }, icon("copy", 15)),
+      );
     }
-    body.push(
-      h(
-        "div",
-        { class: "linkcard" },
-        icon("file", 20),
-        h("div", { class: "t" }, h("div", { style: "font-weight:600" }, s.fileName), h("div", { class: "small" }, fmtSize(s.size))),
-      ),
+    acts.append(
+      h("button", { class: "iconbtn", title: "Download", onclick: async () => saveBlob(await fetchBlob(s), s.fileName) }, icon("download", 15)),
     );
-    if (s.text) body.push(h("div", { class: "body short", style: "margin-top:8px" }, s.text));
   }
-
-  const tools = [];
-  if (s.kind === "text" || s.kind === "link")
-    tools.push(pill("copy", "Copy", async () => {
-      await navigator.clipboard.writeText(s.text);
-      toast("Copied");
-    }));
-  if (s.kind === "link") tools.push(pill("open", "Open", () => chrome.tabs.create({ url: s.text }), true));
-  if (s.kind === "file") {
-    if ((s.mimeType || "").startsWith("image/"))
-      tools.push(pill("copy", "Copy image", async () => {
-        await copyImageBlob(await fetchBlob(s));
-        toast("Image copied — paste it anywhere");
-      }));
-    tools.push(pill("download", "Save", async () => saveBlob(await fetchBlob(s), s.fileName), true));
-  }
-  tools.push(
-    h("span", { style: "flex:1" }),
-    h("button", {
-      class: "iconbtn danger",
-      title: "Delete",
-      onclick: async () => {
-        try {
-          await api("/shares/" + s.id, { method: "DELETE" });
-          S.sigs.inbox = null;
-          refresh();
-        } catch (e) {
-          err(e);
-        }
-      },
-    }, icon("trash", 18)),
-  );
 
   return h(
     "div",
-    { class: "item" + (unread ? " unread" : "") },
+    { class: "vault-row" },
+    iconBox,
     h(
       "div",
-      { class: "head" },
-      other ? avatar(other, 26) : null,
-      h("div", { class: "who" }, (S.box === "sent" ? "To " : "") + (other ? "@" + other.username : "Unknown")),
-      h("span", { class: "small" }, fmtDateTime(s.createdAt)),
+      { class: "grow" },
+      h("div", { class: "vt" }, title),
+      h("div", { class: "vm" }, meta),
     ),
-    body,
-    h("div", { class: "tools" }, tools),
+    acts,
   );
 }
 
