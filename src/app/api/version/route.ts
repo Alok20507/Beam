@@ -11,6 +11,6 @@ export async function GET(req: Request) {
     version,
     downloadUrl: `${origin}/api/extension/download`,
     pageUrl: origin,
-    notes: "Cleaner Apple-style Chats, hover bubble actions, Shared files & links vault, clickable Beam logo, and frosted toast alerts.",
+    notes: "Instant WhatsApp-style sending, louder chime, system notification check, chat row separators, and Apple dark-mode polish.",
   });
 }

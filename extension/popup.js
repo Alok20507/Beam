@@ -214,11 +214,32 @@ function setupMain() {
   setupFriends();
   setupMe();
 
+  // Listen for instant updates from background.js (right-click sends & incoming messages)
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local") return;
+    let touched = false;
+    if (ch.cachedInbox && Array.isArray(ch.cachedInbox.newValue)) {
+      const pending = S.inbox.filter((x) => x.pending);
+      S.inbox = [...ch.cachedInbox.newValue, ...pending];
+      touched = true;
+    }
+    if (ch.cachedSent && Array.isArray(ch.cachedSent.newValue)) {
+      const pending = S.sent.filter((x) => x.pending);
+      const serverIds = new Set(ch.cachedSent.newValue.map((x) => x.id));
+      S.sent = [...ch.cachedSent.newValue, ...pending.filter((p) => !serverIds.has(p.id))];
+      touched = true;
+    }
+    if (touched) {
+      renderAll();
+      if (S.tab === "send" && S.chatOpen && S.to) markRead(S.to);
+    }
+  });
+
   // Render cached avatar & active Chats/Shared/Friends state immediately on frame 1
   if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 30));
   renderUpdateBanner();
   renderAll();
-  setInterval(refresh, 4000);
+  setInterval(refresh, 1500);
   setInterval(tickCode, 1000);
 }
 
@@ -252,7 +273,10 @@ async function refresh() {
     S.incoming = f.incoming;
     S.outgoing = f.outgoing;
     S.inbox = inboxData.shares;
-    S.sent = sentData.shares;
+    // Preserve any in-flight optimistic bubbles so they never flicker while sending
+    const inFlight = S.sent.filter((x) => x.pending);
+    const serverIds = new Set(sentData.shares.map((x) => x.id));
+    S.sent = [...sentData.shares, ...inFlight.filter((p) => !serverIds.has(p.id))];
     S.calls = sync.calls;
     if (S.to && !S.friends.find((x) => x.id === S.to)) {
       S.to = S.friends[0] ? S.friends[0].id : null;
@@ -266,7 +290,7 @@ async function refresh() {
         cachedIncoming: S.incoming,
         cachedOutgoing: S.outgoing,
         cachedInbox: S.inbox,
-        cachedSent: S.sent,
+        cachedSent: sentData.shares,
       })
       .catch(() => {});
     renderAll();
@@ -511,40 +535,78 @@ function chatBubble(s, grouped = false) {
   }
 
   const actions = [];
-  if (s.kind === "text" || s.kind === "link") {
+  if (!s.pending && (s.kind === "text" || s.kind === "link")) {
     actions.push(h("button", { onclick: async () => { await navigator.clipboard.writeText(s.text); toast("Copied"); } }, "Copy"));
   }
-  if (s.kind === "link") {
+  if (!s.pending && s.kind === "link") {
     actions.push(h("button", { onclick: () => chrome.tabs.create({ url: s.text }) }, "Open"));
   }
-  if (s.kind === "file") {
+  if (!s.pending && s.kind === "file") {
     if ((s.mimeType || "").startsWith("image/")) {
       actions.push(h("button", { onclick: async () => { await copyImageBlob(await fetchBlob(s)); toast("Image copied"); } }, "Copy"));
     }
     actions.push(h("button", { onclick: async () => saveBlob(await fetchBlob(s), s.fileName) }, "Save"));
   }
-  actions.push(
-    h("button", {
+  if (!s.pending && !s.failed) {
+    let armed = false;
+    let armTimer = null;
+    const delBtn = h("button", {
       class: "del",
+      title: "Deletes for both you and your friend",
       onclick: async () => {
+        if (!armed) {
+          armed = true;
+          delBtn.textContent = "Delete for both?";
+          clearTimeout(armTimer);
+          armTimer = setTimeout(() => {
+            armed = false;
+            delBtn.textContent = "Delete";
+          }, 3000);
+          return;
+        }
+        clearTimeout(armTimer);
+        // Optimistic instant removal
+        const prevInbox = S.inbox;
+        const prevSent = S.sent;
+        S.inbox = S.inbox.filter((x) => x.id !== s.id);
+        S.sent = S.sent.filter((x) => x.id !== s.id);
+        S.sigs.chatThread = null;
+        S.sigs.chatList = null;
+        S.sigs.inbox = null;
+        renderAll();
         try {
           await api("/shares/" + s.id, { method: "DELETE" });
-          S.sigs.chatThread = null;
-          S.sigs.inbox = null;
-          S.sigs.chatList = null;
-          refresh();
+          chrome.storage.local.set({ cachedInbox: S.inbox, cachedSent: S.sent }).catch(() => {});
         } catch (e) {
+          S.inbox = prevInbox;
+          S.sent = prevSent;
+          S.sigs.chatThread = null;
+          S.sigs.chatList = null;
+          S.sigs.inbox = null;
+          renderAll();
           err(e);
         }
       },
-    }, "Delete"),
-  );
+    }, "Delete");
+    actions.push(delBtn);
+  }
+
+  const stateClass = s.pending ? " pending" : s.failed ? " failed" : "";
+  const statusTick = s.mine
+    ? h("span", { class: "status-tick" + (s.failed ? " bad" : "") }, s.failed ? "Failed" : s.pending ? "…" : "✓")
+    : null;
 
   return h(
     "div",
-    { class: `bubble-row ${s.mine ? "me" : "them"}${grouped ? " grouped" : ""}` },
+    { class: `bubble-row ${s.mine ? "me" : "them"}${grouped ? " grouped" : ""}${stateClass}` },
     h("div", { class: `bubble ${isCard ? "card-b" : "text-b"}` }, bubbleBody),
-    h("div", { class: "bubble-meta" }, h("span", {}, fmtTime(s.createdAt)), h("div", { class: "bubble-actions" }, actions)),
+    h(
+      "div",
+      { class: "bubble-meta" },
+      h("span", {}, fmtTime(s.createdAt)),
+      statusTick,
+      actions.length ? h("div", { class: "bubble-actions" }, actions) : null,
+    ),
   );
 }
 
@@ -553,25 +615,66 @@ function friendName() {
   return f ? "@" + f.username : "";
 }
 
-async function postShare({ text, file }) {
-  if (!S.to) throw new Error("Pick a friend first");
+async function postShare({ text, file, toUserId }) {
+  const target = toUserId || S.to;
+  if (!target) throw new Error("Pick a friend first");
   if (file) {
-    await uploadFileDirect(S.to, file, text);
-    return;
+    return await uploadFileDirect(target, file, text);
   }
   const fd = new FormData();
-  fd.set("toUserId", S.to);
+  fd.set("toUserId", target);
   if (text) fd.set("text", text);
-  await api("/shares", { method: "POST", form: fd });
+  return await api("/shares", { method: "POST", form: fd });
 }
 
-async function sendAndRefresh(payload) {
-  await postShare(payload);
+async function sendAndRefresh({ text, file }) {
+  const target = S.to;
+  const friend = S.friends.find((x) => x.id === target);
+  if (!target || !friend) throw new Error("Pick a friend first");
+
+  // WhatsApp-style optimistic bubble — appears in 0 ms!
+  const tmpId = "tmp-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+  const kind = file ? "file" : /^https?:\/\/\S+$/i.test((text || "").trim()) ? "link" : "text";
+  const tmpShare = {
+    id: tmpId,
+    seq: Number.MAX_SAFE_INTEGER,
+    kind,
+    text: text || null,
+    fileName: file ? file.name || "file" : null,
+    mimeType: file ? file.type || "application/octet-stream" : null,
+    size: file ? file.size : 0,
+    read: true,
+    pending: true,
+    createdAt: new Date().toISOString(),
+    from: S.user,
+    to: friend,
+  };
+  S.sent = [tmpShare, ...S.sent];
   S.sigs.chatThread = null;
   S.sigs.chatList = null;
   S.sigs.inbox = null;
-  await refresh();
+  renderAll();
   if (S.chatOpen) renderChatThread(true);
+
+  try {
+    const res = await postShare({ text, file, toUserId: target });
+    if (res && res.share) {
+      S.sent = [res.share, ...S.sent.filter((x) => x.id !== tmpId && x.id !== res.share.id)];
+      chrome.storage.local.set({ cachedSent: S.sent.filter((x) => !x.pending) }).catch(() => {});
+    } else {
+      S.sent = S.sent.filter((x) => x.id !== tmpId);
+      refresh();
+    }
+    S.sigs.chatThread = null;
+    S.sigs.chatList = null;
+    S.sigs.inbox = null;
+    renderAll();
+  } catch (e) {
+    S.sent = S.sent.map((x) => (x.id === tmpId ? { ...x, pending: false, failed: true } : x));
+    S.sigs.chatThread = null;
+    renderAll();
+    err(e);
+  }
 }
 
 function renderFiles() {
@@ -661,30 +764,22 @@ function setupSend() {
 
   const send = async () => {
     const text = $("#msg").value.trim();
-    if (!text && !S.files.length) return;
-    const btn = $("#send");
-    btn.disabled = true;
-    try {
-      if (S.files.length) {
-        let first = true;
-        for (const file of S.files) {
-          await postShare({ file, text: first ? text : "" });
-          first = false;
-        }
-      } else await postShare({ text });
-      $("#msg").value = "";
-      $("#msg").style.height = "";
-      S.files = [];
-      renderFiles();
-      S.sigs.chatThread = null;
-      S.sigs.chatList = null;
-      S.sigs.inbox = null;
-      await refresh();
-      if (S.chatOpen) renderChatThread(true);
-    } catch (e) {
-      err(e);
-    } finally {
-      btn.disabled = false;
+    const files = S.files.slice();
+    if (!text && !files.length) return;
+    // Clear composer instantly (WhatsApp feel!)
+    $("#msg").value = "";
+    $("#msg").style.height = "";
+    S.files = [];
+    renderFiles();
+
+    if (files.length) {
+      let first = true;
+      for (const file of files) {
+        sendAndRefresh({ file, text: first ? text : "" });
+        first = false;
+      }
+    } else {
+      sendAndRefresh({ text });
     }
   };
   $("#send").onclick = send;
@@ -1094,6 +1189,27 @@ function setupMe() {
   $("#me-username").value = u.username || "";
   $("#server-note").textContent = "Connected to " + API_BASE.replace(/^https?:\/\//, "");
   $("#version-note").textContent = "Beam v" + chrome.runtime.getManifest().version;
+  // System notifications permission status + live test
+  const ns = $("#notif-status");
+  const nsub = $("#notif-sub");
+  if (ns && chrome.notifications && chrome.notifications.getPermissionLevel) {
+    chrome.notifications.getPermissionLevel((level) => {
+      if (level === "granted") {
+        ns.textContent = "Enabled in Chrome";
+        nsub.textContent = "System banners & chime are active.";
+      } else {
+        ns.textContent = "Blocked by Chrome / OS";
+        nsub.textContent = "Enable Google Chrome in System Settings → Notifications.";
+      }
+    });
+  }
+  const ntest = $("#notif-test");
+  if (ntest) {
+    ntest.onclick = () => {
+      chrome.runtime.sendMessage({ type: "test-notification" }).catch(() => {});
+      toast("Test alert sent");
+    };
+  }
   $("#btn-check-update").onclick = async () => {
     const btn = $("#btn-check-update");
     btn.disabled = true;

@@ -14,16 +14,16 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #000000;
-    --bg2: #1c1c1e;
-    --bg3: #2c2c2e;
+    --bg: #08080a;
+    --bg2: #16161a;
+    --bg3: #24242a;
     --fg: #f5f5f7;
-    --fg2: #98989d;
-    --line: rgba(255, 255, 255, 0.13);
+    --fg2: #98989f;
+    --line: rgba(255, 255, 255, 0.11);
     --btn: #ffffff;
-    --btnfg: #000000;
+    --btnfg: #08080a;
     --danger: #ff453a;
-    --shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+    --shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -227,12 +227,20 @@ body.viewer .sub { color: #98989d; }
 .update-banner .grow b { display: block; font-size: 12.5px; color: var(--fg); }
 
 /* WhatsApp / Apple Messages chat list & thread */
-.chat-list { display: flex; flex-direction: column; margin-top: 2px; }
+.chat-list {
+  display: flex; flex-direction: column; margin-top: 2px;
+  background: var(--bg2); border-radius: 18px; border: 1px solid var(--line);
+  overflow: hidden;
+}
 .chat-row {
   display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
-  padding: 10px 8px; border-radius: 14px; transition: background 0.12s;
+  padding: 11px 12px; transition: background 0.12s; position: relative;
 }
-.chat-row:hover { background: var(--bg2); }
+.chat-row + .chat-row::before {
+  content: ""; position: absolute; left: 68px; right: 12px; top: 0;
+  height: 1px; background: var(--line);
+}
+.chat-row:hover { background: var(--bg3); }
 .chat-row .grow { flex: 1; min-width: 0; }
 .chat-row .top-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .chat-row .name { font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -254,8 +262,11 @@ body.viewer .sub { color: #98989d; }
 #chat-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 .chat-head {
-  display: flex; align-items: center; gap: 8px; padding: 10px 12px;
-  border-bottom: 1px solid var(--line); background: var(--bg); flex: none;
+  display: flex; align-items: center; gap: 9px; padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 84%, transparent);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  flex: none;
 }
 .chat-head .grow { flex: 1; min-width: 0; }
 .chat-head .nm { font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -272,10 +283,18 @@ body.viewer .sub { color: #98989d; }
   background: var(--bg2); padding: 3px 10px; border-radius: 999px; margin: 10px 0 6px;
 }
 
-.bubble-row { display: flex; flex-direction: column; max-width: 82%; margin-top: 6px; }
-.bubble-row.grouped { margin-top: 1px; }
+.bubble-row {
+  display: flex; flex-direction: column; max-width: 82%; margin-top: 7px;
+  animation: bubbleIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes bubbleIn { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.bubble-row.grouped { margin-top: 1.5px; }
+.bubble-row.pending .bubble { opacity: 0.68; }
+.bubble-row.failed .bubble { box-shadow: inset 0 0 0 1.5px var(--danger); }
 .bubble-row.me { align-self: flex-end; align-items: flex-end; }
 .bubble-row.them { align-self: flex-start; align-items: flex-start; }
+.status-tick { font-size: 10px; opacity: 0.78; margin-left: 1px; }
+.status-tick.bad { color: var(--danger); opacity: 1; }
 
 .bubble {
   padding: 8px 13px; border-radius: 18px; word-break: break-word;
@@ -321,11 +340,19 @@ body.viewer .sub { color: #98989d; }
 .bubble-actions button.del:hover { color: var(--danger); }
 
 /* Shared vault (compact files, photos & links) */
-.vault-list { display: flex; flex-direction: column; gap: 6px; }
-.vault-row {
-  display: flex; align-items: center; gap: 10px; padding: 9px 10px;
-  background: var(--bg2); border-radius: 14px; border: 1px solid var(--line);
+.vault-list {
+  display: flex; flex-direction: column;
+  background: var(--bg2); border-radius: 16px; border: 1px solid var(--line);
+  overflow: hidden;
 }
+.vault-row {
+  display: flex; align-items: center; gap: 10px; padding: 10px 11px; position: relative;
+}
+.vault-row + .vault-row::before {
+  content: ""; position: absolute; left: 57px; right: 11px; top: 0;
+  height: 1px; background: var(--line);
+}
+.vault-row:hover { background: var(--bg3); }
 .vault-icon {
   width: 36px; height: 36px; border-radius: 10px; flex: none;
   background: var(--bg3); color: var(--fg); display: grid; place-items: center; overflow: hidden;

@@ -70,7 +70,15 @@ async function notifyUpdateIfNeeded() {
 }
 
 function notify(id, title, message, extra = {}) {
-  chrome.notifications.create(id, { type: "basic", iconUrl: ICON, title, message, priority: 2, ...extra });
+  chrome.notifications.create(id, {
+    type: "basic",
+    iconUrl: ICON,
+    title,
+    message,
+    priority: 2,
+    silent: false,
+    ...extra,
+  });
 }
 
 const who = (u) => (u && (u.name || (u.username ? "@" + u.username : ""))) || "A friend";
@@ -122,7 +130,12 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     label = "text";
   } else form.set("text", info.pageUrl || (tab && tab.url) || "");
   try {
-    await api("/shares", { method: "POST", form });
+    const res = await api("/shares", { method: "POST", form });
+    if (res && res.share) {
+      const { cachedSent = [] } = await chrome.storage.local.get("cachedSent");
+      const next = [res.share, ...cachedSent.filter((s) => s.id !== res.share.id)].slice(0, 50);
+      await chrome.storage.local.set({ cachedSent: next });
+    }
     notify("sent:" + Date.now(), "Sent with Beam", "Your " + label + " is on its way.", { priority: 0 });
   } catch (e) {
     notify("fail:" + Date.now(), "Couldn't send", e.message, { priority: 0 });
@@ -161,6 +174,13 @@ async function loop() {
       // incoming files / links / text
       let shouldChime = false;
       const list = data.shares;
+      if (list.length) {
+        // Push newly received shares directly into cache so any open popup renders them immediately
+        const { cachedInbox = [] } = await chrome.storage.local.get("cachedInbox");
+        const seenIds = new Set(list.map((s) => s.id));
+        const nextInbox = [...list.slice().reverse(), ...cachedInbox.filter((s) => !seenIds.has(s.id))].slice(0, 50);
+        await chrome.storage.local.set({ cachedInbox: nextInbox });
+      }
       if (list.length > 3) {
         shouldChime = true;
         notify("share:multi", "Beam", `${list.length} new items from your friends`);
@@ -210,7 +230,7 @@ async function loop() {
       tick++;
 
       const elapsed = Date.now() - started;
-      const interval = 5000;
+      const interval = 3000;
       if (elapsed < interval) await sleep(interval - elapsed);
     }
   } finally {
@@ -275,6 +295,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === "wake") {
     refreshMenus(true);
     loop();
+  }
+  if (msg && msg.type === "test-notification") {
+    playTone();
+    notify("test:" + Date.now(), "Beam notifications work", "You'll hear this chime when friends message you.");
   }
   if (msg && msg.type === "menus") refreshMenus(true);
 });
