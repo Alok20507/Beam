@@ -7,6 +7,14 @@
 </head>
 <body class="popup">
 
+  <!-- Loading -->
+  <section id="v-loading" class="screen center">
+    <div class="logo" style="padding:0;background:transparent">
+      <img src="icons/icon128.png" alt="Beam" style="width:100%;height:100%;display:block;border-radius:18px" />
+    </div>
+    <div class="spin"></div>
+  </section>
+
   <!-- Sign in -->
   <section id="v-login" class="screen center hidden">
     <div class="logo" style="padding:0;background:transparent">
@@ -24,7 +32,7 @@
   <section id="v-username" class="screen center hidden">
     <h1 style="font-size:26px">Pick your name</h1>
     <p class="sub">Friends will find you with this. It must be unique.</p>
-    <div class="prefix"><span>@</span><input id="username-input" class="field" maxlength="20" placeholder="yourname" autocomplete="off" spellcheck="false" /></div>
+    <div class="prefix" id="username-wrap"><span>@</span><input id="username-input" class="field" type="text" maxlength="20" placeholder="yourname" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" /></div>
     <div id="username-hint" class="small" style="margin-top:8px;min-height:18px">3–20 letters, numbers, . or _</div>
     <button id="btn-username" class="btn lg block" style="margin-top:14px">Continue</button>
     <div id="username-err" class="err"></div>

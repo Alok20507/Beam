@@ -77,14 +77,23 @@ h2 { font-size: 17px; letter-spacing: -0.02em; margin: 0; font-weight: 600; }
 
 /* inputs */
 .field {
-  width: 100%; border: 1px solid transparent; background: var(--bg2); border-radius: 12px; padding: 11px 14px; outline: none;
+  width: 100%; border: 1px solid var(--line); background: var(--bg2); color: var(--fg); caret-color: var(--fg);
+  -webkit-text-fill-color: var(--fg); border-radius: 12px; padding: 11px 14px; outline: none;
   transition: border-color 0.15s, background 0.15s;
 }
-.field:focus { border-color: var(--fg); background: var(--bg); }
-.field::placeholder { color: var(--fg2); }
+.field:focus { border-color: var(--fg); background: var(--bg); color: var(--fg); -webkit-text-fill-color: var(--fg); }
+.field::placeholder { color: var(--fg2); -webkit-text-fill-color: var(--fg2); opacity: 1; }
 .prefix { position: relative; width: 100%; }
-.prefix span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--fg2); }
+.prefix span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--fg2); pointer-events: none; z-index: 1; }
 .prefix .field { padding-left: 30px; }
+
+/* subtle loading spinner */
+.spin {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 2.5px solid var(--line); border-top-color: var(--fg);
+  animation: spin 0.7s linear infinite; margin-top: 6px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* layout */
 .topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 8px; }

@@ -1,4 +1,4 @@
-import { api } from "./api.js";
+import { api, signIn } from "./api.js";
 
 const ICON = "icons/icon128.png";
 let looping = false;
@@ -178,7 +178,21 @@ function boot() {
 
 chrome.runtime.onInstalled.addListener(boot);
 chrome.runtime.onStartup.addListener(boot);
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg && msg.type === "login") {
+    (async () => {
+      try {
+        const user = await signIn(msg.manualEmail);
+        if (!user.username) {
+          notify("login:ok", "Signed in to Beam", "Click the Beam icon to pick your username.");
+        }
+        sendResponse({ ok: true, user });
+      } catch (e) {
+        sendResponse({ ok: false, error: e && e.message ? e.message : String(e), code: e && e.code });
+      }
+    })();
+    return true;
+  }
   if (msg && msg.type === "wake") {
     refreshMenus(true);
     loop();

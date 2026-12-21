@@ -33,25 +33,40 @@ async function boot() {
   $("#a-screen").append(icon("screen", 22), "Screen");
 
   setupLogin();
-  const { token } = await chrome.storage.local.get("token");
+  const { token, user: cachedUser } = await chrome.storage.local.get(["token", "user"]);
   if (!token) return show("v-login");
+
+  // Render immediately from cache so opening the popup feels instant
+  if (cachedUser) {
+    S.user = cachedUser;
+    enter();
+  }
+
+  // Revalidate with the server in the background
   try {
     const { user } = await api("/me");
+    const needScreenSwitch = !S.user || Boolean(S.user.username) !== Boolean(user.username);
     S.user = user;
     await chrome.storage.local.set({ user });
-    enter();
+    if (needScreenSwitch) enter();
   } catch (e) {
-    if (e.status === 401 || e.status === 0) {
+    if (e.status === 401) {
+      await chrome.storage.local.remove(["token", "user"]);
+      show("v-login");
+    } else if (!S.user) {
       if (e.status === 0) $("#login-err").textContent = e.message;
       show("v-login");
-    } else err(e);
+    } else {
+      err(e);
+    }
   }
 }
 
 function enter() {
   if (!S.user.username) {
     show("v-username");
-    $("#username-input").focus();
+    const inp = $("#username-input");
+    setTimeout(() => inp.focus(), 50);
     return;
   }
   show("v-main");
@@ -68,27 +83,49 @@ function setupLogin() {
     : "Uses the Google account you're signed in to in Chrome.";
   btn.onclick = async () => {
     btn.disabled = true;
+    btn.textContent = "Signing in…";
     $("#login-err").textContent = "";
     try {
-      S.user = await signIn($("#manual-email").value);
+      // Delegate to background service worker so closing the popup during
+      // Google's account chooser does NOT abort the login request.
+      const res = await chrome.runtime.sendMessage({
+        type: "login",
+        manualEmail: $("#manual-email").value,
+      });
+      if (!res || !res.ok) {
+        const e = new Error((res && res.error) || "Sign-in failed");
+        e.code = res && res.code;
+        throw e;
+      }
+      S.user = res.user;
       enter();
     } catch (e) {
       if (e.code === "NEED_EMAIL") $("#manual-email").classList.remove("hidden");
       $("#login-err").textContent = e.message;
     } finally {
       btn.disabled = false;
+      btn.textContent = GOOGLE ? "Continue with Google" : "Continue with your Chrome account";
     }
   };
 
   // username
   const inp = $("#username-input");
+  const wrap = $("#username-wrap");
+  if (wrap) wrap.addEventListener("click", () => inp.focus());
   inp.oninput = () => {
-    inp.value = inp.value.toLowerCase().replace(/[^a-z0-9_.]/g, "");
+    const cleaned = inp.value.toLowerCase().replace(/[^a-z0-9_.]/g, "");
+    if (cleaned !== inp.value) {
+      const pos = inp.selectionStart;
+      inp.value = cleaned;
+      if (pos != null) inp.setSelectionRange(Math.max(0, pos - 1), Math.max(0, pos - 1));
+    }
     const ok = /^[a-z0-9_.]{3,20}$/.test(inp.value);
     $("#username-hint").textContent = ok ? "Looks good" : "3–20 letters, numbers, . or _";
   };
   const save = async () => {
     $("#username-err").textContent = "";
+    const saveBtn = $("#btn-username");
+    saveBtn.disabled = true;
     try {
       const { user } = await api("/me", { method: "PATCH", body: { username: inp.value } });
       S.user = user;
@@ -97,6 +134,8 @@ function setupLogin() {
       enter();
     } catch (e) {
       $("#username-err").textContent = e.message;
+    } finally {
+      saveBtn.disabled = false;
     }
   };
   $("#btn-username").onclick = save;
