@@ -87,10 +87,19 @@ function enter() {
 /* ================= login ================= */
 function setupLogin() {
   const btn = $("#btn-login");
-  btn.textContent = GOOGLE ? "Continue with Google" : "Continue with your Chrome account";
-  $("#login-note").textContent = GOOGLE
-    ? "Signed in with the Google account in this Chrome."
-    : "Uses the Google account you're signed in to in Chrome.";
+  let loginLabel = GOOGLE ? "Continue with Google" : "Continue with your Chrome account";
+  btn.textContent = loginLabel;
+  $("#login-note").textContent = "Uses the Google account signed in to this Chrome profile.";
+  chrome.storage.local.get("lastUser").then(({ lastUser }) => {
+    if (lastUser && (lastUser.username || lastUser.name)) {
+      const label = lastUser.username ? "@" + lastUser.username : lastUser.name;
+      loginLabel = `Continue as ${label}`;
+      if (!btn.disabled) btn.textContent = loginLabel;
+      $("#login-note").textContent = lastUser.email
+        ? `Signed in to this Chrome profile as ${lastUser.email}.`
+        : "Uses the Google account signed in to this Chrome profile.";
+    }
+  });
   btn.onclick = async () => {
     btn.disabled = true;
     btn.textContent = "Signing in…";
@@ -114,7 +123,7 @@ function setupLogin() {
       $("#login-err").textContent = e.message;
     } finally {
       btn.disabled = false;
-      btn.textContent = GOOGLE ? "Continue with Google" : "Continue with your Chrome account";
+      btn.textContent = loginLabel;
     }
   };
 

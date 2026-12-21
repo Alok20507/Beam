@@ -67,7 +67,13 @@ export async function signIn(manualEmail, opts = {}) {
   }
   await chrome.storage.local.remove("token");
   const res = await api("/auth/login", { method: "POST", body });
-  await chrome.storage.local.set({ token: res.token, user: res.user, cursor: -1, reqCount: -1 });
+  await chrome.storage.local.set({
+    token: res.token,
+    user: res.user,
+    lastUser: { name: res.user.name, username: res.user.username, email: res.user.email },
+    cursor: -1,
+    reqCount: -1,
+  });
   chrome.runtime.sendMessage({ type: "wake" }).catch(() => {});
   return res.user;
 }
