@@ -11,29 +11,38 @@
       <img src="icons/icon128.png" alt="Beam" style="width:100%;height:100%;display:block;border-radius:18px" />
     </div>
     <h1 style="font-size:26px">Share your screen</h1>
-    <p class="sub" style="margin:8px auto 20px">with <b id="who"></b>. Pick a tab, window, or full screen — invite more friends anytime.</p>
-    <button id="start" class="btn lg">Choose what to share</button>
+    <p class="sub" style="margin:8px auto 18px">with <b id="who"></b>. Pick a tab, window, or full screen — invite more friends anytime.</p>
+    <div class="quality-seg" id="quality-seg" role="radiogroup" aria-label="Share quality">
+      <button type="button" data-q="text" title="Sharpest text for PDFs, code & docs">Crisp text</button>
+      <button type="button" data-q="balanced" class="on" title="Best mix of clarity & smoothness">Balanced</button>
+      <button type="button" data-q="smooth" title="Higher frame rate for video">Smooth</button>
+    </div>
+    <div class="bar" style="margin-top:18px">
+      <button id="start" class="btn lg">Choose what to share</button>
+      <button id="cancel-start" class="btn lg ghost">Cancel</button>
+    </div>
     <div id="err" class="err"></div>
   </div>
 
   <div id="live-card" class="hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:10px">
     <div class="room-head">
       <div class="live" id="live-dot"><i></i><span id="status">Waiting for them to accept…</span></div>
+      <span class="viewer-pill hidden" id="call-timer">00:00</span>
       <span class="viewer-pill hidden" id="viewer-count">0 watching</span>
     </div>
     <video id="preview" autoplay muted playsinline></video>
     <div class="call-toolbar" id="host-bar">
-      <button id="btn-mic" class="ctrl-btn" title="Mute / Unmute mic"></button>
-      <button id="btn-pause" class="ctrl-btn" title="Pause / Resume video"></button>
+      <button id="btn-mic" class="ctrl-btn" title="Mute / Unmute mic (M)"></button>
+      <button id="btn-pause" class="ctrl-btn" title="Pause / Resume video (P)"></button>
       <button id="btn-switch" class="ctrl-btn" title="Switch screen"></button>
       <button id="btn-invite" class="ctrl-btn" title="Invite friends"></button>
-      <button id="btn-fs" class="ctrl-btn" title="Fullscreen"></button>
+      <button id="btn-fs" class="ctrl-btn" title="Fullscreen (F)"></button>
       <button id="stop" class="ctrl-btn hangup" title="Stop sharing"></button>
     </div>
     <div id="takeover-slot" class="hidden"></div>
     <div id="invite-panel" class="invite-panel hidden">
       <div class="head">
-        <span>Invite friends to watch</span>
+        <span>People &amp; invite</span>
         <button id="invite-close" class="iconbtn" style="width:26px;height:26px"></button>
       </div>
       <div id="invite-list"></div>

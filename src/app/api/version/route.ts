@@ -11,6 +11,6 @@ export async function GET(req: Request) {
     version,
     downloadUrl: `${origin}/api/extension/download`,
     pageUrl: origin,
-    notes: "WhatsApp-style image preview lightbox, removed Copy from chat options, faster JSON text sending, Apple-style send pop sound, smart on-demand backend wake-up, and refined macOS/iOS polish.",
+    notes: "Fixed startup spinner bug in Shared vault, resilient offline retry UI, and major screen share upgrade (mic no longer blanks video, Crisp text/Balanced/Smooth presets, Picture-in-Picture, live timer, ICE reconnect, faster handshake & 60% fewer live calls).",
   });
 }

@@ -20,14 +20,18 @@
   </div>
 
   <div id="stage" class="hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:8px">
-    <div class="live" id="live-dot"><i></i><span id="status">Connecting…</span></div>
+    <div class="room-head">
+      <div class="live" id="live-dot"><i></i><span id="status">Connecting…</span></div>
+      <span class="viewer-pill hidden" id="call-timer">00:00</span>
+    </div>
     <video id="video" autoplay playsinline></video>
     <div class="call-toolbar" id="viewer-bar">
-      <button id="btn-mute" class="ctrl-btn" title="Mute / Unmute audio"></button>
+      <button id="btn-mute" class="ctrl-btn" title="Mute / Unmute audio (M)"></button>
       <button id="btn-takeover" class="ctrl-btn" title="Share your screen instead"></button>
+      <button id="btn-pip" class="ctrl-btn hidden" title="Picture-in-Picture (P)"></button>
       <button id="copy-frame" class="ctrl-btn" title="Copy screenshot"></button>
       <button id="save-frame" class="ctrl-btn" title="Save screenshot"></button>
-      <button id="fs" class="ctrl-btn" title="Fullscreen"></button>
+      <button id="fs" class="ctrl-btn" title="Fullscreen (F)"></button>
       <button id="leave" class="ctrl-btn hangup" title="Leave"></button>
     </div>
   </div>

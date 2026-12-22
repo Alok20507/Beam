@@ -43,7 +43,7 @@ export default function Home() {
             <img src="/icon.png" alt="Beam" width={22} height={22} className="h-[22px] w-[22px] rounded-[6px]" />
             <span>Beam</span>
             <span className="hidden rounded-full bg-[#f5f5f7] px-2 py-0.5 text-[11px] font-medium text-[#6e6e73] sm:inline">
-              v1.2.0
+              v1.2.1
             </span>
           </a>
           <div className="flex items-center gap-3 sm:gap-6 text-[#6e6e73]">
@@ -334,7 +334,7 @@ export default function Home() {
               href="/api/extension/download"
               className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 font-semibold text-black hover:opacity-85 sm:w-auto"
             >
-              Download beam-extension.zip (v1.2.0)
+              Download beam-extension.zip (v1.2.1)
             </a>
             <p className="mt-4 text-xs sm:text-sm text-[#98989f]">
               Send the same zip to your friends — works identically on Mac, Windows, and Linux.
@@ -345,7 +345,7 @@ export default function Home() {
 
       <footer className="border-t border-black/5 px-4 py-10 text-center text-xs sm:text-sm text-[#86868b]">
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-          <span>Beam v1.2.0 · Made for sharing fast.</span>
+          <span>Beam v1.2.1 · Made for sharing fast.</span>
           <span className="hidden sm:inline">·</span>
           <a href="/privacy" className="hover:text-black">Privacy</a>
           <span>·</span>

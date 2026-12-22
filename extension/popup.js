@@ -233,6 +233,11 @@ function setupMain() {
   $("#go-friends").onclick = () => setTab("friends");
   $("#chat-add-friend").onclick = () => setTab("friends");
   $("#chat-back").onclick = () => closeChat();
+  $("#btn-retry-load")?.addEventListener("click", () => {
+    $("#send-spin")?.classList.remove("hidden");
+    $("#send-retry")?.classList.add("hidden");
+    refresh();
+  });
 
   setupSend();
   setupInbox();
@@ -243,6 +248,11 @@ function setupMain() {
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
     let touched = false;
+    if (ch.cachedFriends && Array.isArray(ch.cachedFriends.newValue)) {
+      S.friends = ch.cachedFriends.newValue;
+      S.friendsLoaded = true;
+      touched = true;
+    }
     if (ch.cachedInbox && Array.isArray(ch.cachedInbox.newValue)) {
       const pending = S.inbox.filter((x) => x.pending);
       S.inbox = [...ch.cachedInbox.newValue, ...pending];
@@ -300,6 +310,11 @@ async function smartTick() {
   if (smartBusy) return;
   smartBusy = true;
   try {
+    // If initial friends list hasn't loaded yet, always retry full refresh right away
+    if (!S.friendsLoaded) {
+      await refresh();
+      return;
+    }
     S.syncTick++;
     // Full refresh every ~18s (5 ticks); lighter single /sync check in between to save free-tier calls
     if (S.syncTick % 5 === 0) {
@@ -352,50 +367,86 @@ function setTab(t) {
     renderInbox();
   }
   if (t === "friends") loadCode();
-  if (t === "send") renderSendState();
+  if (t === "send") {
+    renderSendState();
+    if (!S.friendsLoaded) refresh();
+  }
 }
 
 async function refresh() {
   const wakeTimer = setTimeout(() => setWaking(true), 1200);
   try {
-    const reqs = [
-      api("/friends"),
-      api("/shares?box=inbox"),
-      api("/shares?box=sent"),
-      api("/sync?since=-1"),
-    ];
-    const [f, inboxData, sentData, sync] = await Promise.all(reqs);
-    S.friends = f.friends;
-    S.friendsLoaded = true;
-    S.incoming = f.incoming;
-    S.outgoing = f.outgoing;
-    S.inbox = inboxData.shares;
-    // Preserve any in-flight optimistic bubbles so they never flicker while sending
-    const inFlight = S.sent.filter((x) => x.pending);
-    const serverIds = new Set(sentData.shares.map((x) => x.id));
-    S.sent = [...sentData.shares, ...inFlight.filter((p) => !serverIds.has(p.id))];
-    S.calls = sync.calls;
-    if (typeof sync.cursor === "number") S.syncCursor = sync.cursor;
-    if (S.to && !S.friends.find((x) => x.id === S.to)) {
+    const [fRes, inboxRes, sentRes, syncRes] = await Promise.allSettled([
+      api("/friends", { retry: true }),
+      api("/shares?box=inbox", { retry: true }),
+      api("/shares?box=sent", { retry: true }),
+      api("/sync?since=-1", { retry: true }),
+    ]);
+
+    const allFailed = [fRes, inboxRes, sentRes, syncRes].every((r) => r.status === "rejected");
+    const unauthorized = [fRes, inboxRes, sentRes, syncRes].some(
+      (r) => r.status === "rejected" && r.reason && r.reason.status === 401,
+    );
+    if (unauthorized) {
+      location.reload();
+      return;
+    }
+
+    const storagePatch = {};
+    if (fRes.status === "fulfilled") {
+      S.friends = fRes.value.friends;
+      S.friendsLoaded = true;
+      S.incoming = fRes.value.incoming;
+      S.outgoing = fRes.value.outgoing;
+      storagePatch.cachedFriends = S.friends;
+      storagePatch.cachedIncoming = S.incoming;
+      storagePatch.cachedOutgoing = S.outgoing;
+      $("#send-spin")?.classList.remove("hidden");
+      $("#send-retry")?.classList.add("hidden");
+    }
+    if (inboxRes.status === "fulfilled") {
+      S.inbox = inboxRes.value.shares;
+      storagePatch.cachedInbox = S.inbox;
+    }
+    if (sentRes.status === "fulfilled") {
+      // Preserve any in-flight optimistic bubbles so they never flicker while sending
+      const inFlight = S.sent.filter((x) => x.pending);
+      const serverIds = new Set(sentRes.value.shares.map((x) => x.id));
+      S.sent = [...sentRes.value.shares, ...inFlight.filter((p) => !serverIds.has(p.id))];
+      storagePatch.cachedSent = sentRes.value.shares;
+    }
+    if (syncRes.status === "fulfilled") {
+      S.calls = syncRes.value.calls;
+      if (typeof syncRes.value.cursor === "number") {
+        S.syncCursor = syncRes.value.cursor;
+        storagePatch.cursor = S.syncCursor;
+      }
+    }
+
+    if (S.to && S.friendsLoaded && !S.friends.find((x) => x.id === S.to)) {
       S.to = S.friends[0] ? S.friends[0].id : null;
       S.chatOpen = false;
     } else if (!S.to && S.friends[0]) {
       S.to = S.friends[0].id;
     }
-    chrome.storage.local
-      .set({
-        cachedFriends: S.friends,
-        cachedIncoming: S.incoming,
-        cachedOutgoing: S.outgoing,
-        cachedInbox: S.inbox,
-        cachedSent: sentData.shares,
-        cursor: S.syncCursor,
-      })
-      .catch(() => {});
+
+    if (Object.keys(storagePatch).length) {
+      chrome.storage.local.set(storagePatch).catch(() => {});
+    }
+
+    if (allFailed && !S.friendsLoaded) {
+      $("#send-spin")?.classList.add("hidden");
+      $("#send-retry")?.classList.remove("hidden");
+    }
+
     renderAll();
     if (S.tab === "send" && S.chatOpen && S.to) markRead(S.to);
   } catch (e) {
     if (e.status === 401) location.reload();
+    else if (!S.friendsLoaded) {
+      $("#send-spin")?.classList.add("hidden");
+      $("#send-retry")?.classList.remove("hidden");
+    }
   } finally {
     clearTimeout(wakeTimer);
     setWaking(false);
@@ -437,16 +488,26 @@ function renderSendState() {
 }
 
 function renderAll() {
-  if (changed("chatList", [S.friends, S.inbox, S.sent])) renderChatList();
-  if (S.chatOpen && S.to && changed("chatThread", [S.to, S.friends, S.inbox, S.sent])) renderChatThread(false);
-  if (changed("inbox", [S.box, S.inbox, S.sent])) renderInbox();
-  if (changed("friendsTab", [S.friends, S.incoming, S.outgoing])) renderFriends();
-  if (changed("banner", S.calls)) renderBanner();
+  try {
+    if (changed("chatList", [S.friends, S.inbox, S.sent])) renderChatList();
+  } catch (e) { console.error("chatList render failed:", e); }
+  try {
+    if (S.chatOpen && S.to && changed("chatThread", [S.to, S.friends, S.inbox, S.sent])) renderChatThread(false);
+  } catch (e) { console.error("chatThread render failed:", e); }
+  try {
+    if (changed("inbox", [S.box, S.inbox, S.sent])) renderInbox();
+  } catch (e) { console.error("inbox render failed:", e); }
+  try {
+    if (changed("friendsTab", [S.friends, S.incoming, S.outgoing])) renderFriends();
+  } catch (e) { console.error("friendsTab render failed:", e); }
+  try {
+    if (changed("banner", S.calls)) renderBanner();
+  } catch (e) { console.error("banner render failed:", e); }
   const unread = S.inbox.filter((s) => !s.read).length;
   badge("#b-inbox", unread);
   badge("#b-friends", S.incoming.length);
   setExtensionBadge(unread + S.incoming.length);
-  if (S.user) $("#top-avatar").replaceChildren(avatar(S.user, 32));
+  if (S.user && changed("topAvatar", S.user)) $("#top-avatar").replaceChildren(avatar(S.user, 32));
   renderSendState();
 }
 
@@ -848,13 +909,14 @@ function chatBubble(s, grouped = false) {
 
     let armed = false;
     let armTimer = null;
+    let delBtn;
     const delWrap = h("span", { style: "display:inline-flex;align-items:center;gap:2px" });
     const resetDel = () => {
       armed = false;
       clearTimeout(armTimer);
-      delWrap.replaceChildren(delBtn);
+      if (delBtn) delWrap.replaceChildren(delBtn);
     };
-    const delBtn = h("button", {
+    delBtn = h("button", {
       class: "del",
       title: s.mine ? "Delete for you or everyone" : "Delete from your chat",
       onclick: () => {
@@ -1301,12 +1363,12 @@ async function removeVaultShare(s) {
 
 function vaultRow(s) {
   const other = s.mine ? s.to : s.from;
+  const isImg = s.kind === "file" && (s.mimeType || "").startsWith("image/");
   const iconBox = h("div", {
     class: "vault-icon",
     style: isImg ? "cursor:zoom-in" : "",
     onclick: isImg ? () => openImagePreview(s) : null,
   });
-  const isImg = s.kind === "file" && (s.mimeType || "").startsWith("image/");
 
   if (isImg && s.size < 8 * 1024 * 1024) {
     const img = h("img", { alt: "" });
@@ -1402,7 +1464,11 @@ function vaultRow(s) {
     iconBox,
     h(
       "div",
-      { class: "grow" },
+      {
+        class: "grow",
+        style: isImg ? "cursor:zoom-in" : "",
+        onclick: isImg ? () => openImagePreview(s) : null,
+      },
       h("div", { class: "vt" }, title),
       h("div", { class: "vm" }, meta),
     ),

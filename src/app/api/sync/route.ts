@@ -7,7 +7,7 @@ import { serializeShares } from "@/lib/shares";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const RING_MS = 45_000;
+const RING_MS = 60_000;
 
 /**
  * Event feed for the extension's background worker.
