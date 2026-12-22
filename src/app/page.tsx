@@ -7,7 +7,7 @@ const features = [
   },
   {
     t: "Files & Photos",
-    d: "Drag, drop, or paste screenshots straight into chat. Uploaded directly via Cloudinary and auto-deleted when removed.",
+    d: "Drag, drop, or paste screenshots straight into chat. Click any image for a fullscreen preview, or save directly.",
   },
   {
     t: "Shared Vault",
@@ -19,7 +19,7 @@ const features = [
   },
   {
     t: "Smart Alerts & Chime",
-    d: "Audible tri-tone chime, crisp red 3+ toolbar badge, system notifications, and automatic idle sleep to stay fast and free.",
+    d: "Crisp send pop, warm receive chime, 3+ toolbar badge, and smart on-demand wake-up so Beam stays fast and free.",
   },
   {
     t: "Synced to the Cloud",
@@ -43,7 +43,7 @@ export default function Home() {
             <img src="/icon.png" alt="Beam" width={22} height={22} className="h-[22px] w-[22px] rounded-[6px]" />
             <span>Beam</span>
             <span className="hidden rounded-full bg-[#f5f5f7] px-2 py-0.5 text-[11px] font-medium text-[#6e6e73] sm:inline">
-              v1.1.0
+              v1.2.0
             </span>
           </a>
           <div className="flex items-center gap-3 sm:gap-6 text-[#6e6e73]">
@@ -334,7 +334,7 @@ export default function Home() {
               href="/api/extension/download"
               className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 font-semibold text-black hover:opacity-85 sm:w-auto"
             >
-              Download beam-extension.zip (v1.1.0)
+              Download beam-extension.zip (v1.2.0)
             </a>
             <p className="mt-4 text-xs sm:text-sm text-[#98989f]">
               Send the same zip to your friends — works identically on Mac, Windows, and Linux.
@@ -345,7 +345,7 @@ export default function Home() {
 
       <footer className="border-t border-black/5 px-4 py-10 text-center text-xs sm:text-sm text-[#86868b]">
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-          <span>Beam v1.1.0 · Made for sharing fast.</span>
+          <span>Beam v1.2.0 · Made for sharing fast.</span>
           <span className="hidden sm:inline">·</span>
           <a href="/privacy" className="hover:text-black">Privacy</a>
           <span>·</span>

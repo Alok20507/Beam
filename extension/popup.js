@@ -1,5 +1,5 @@
-import { api, signOut, uploadFileDirect, setExtensionBadge, formatBadge, checkForUpdate, API_BASE, GOOGLE, WEB_CLIENT_ID } from "./api.js";
-import { h, icon, avatar, toast, fmtTime, fmtDayLabel, fmtDateTime, fmtChatTime, fmtSize, copyText, copyImageBlob, saveBlob, sig, host, shortLink } from "./ui.js";
+import { api, signOut, uploadFileDirect, setExtensionBadge, formatBadge, checkForUpdate, wakeServer, API_BASE, GOOGLE, WEB_CLIENT_ID } from "./api.js";
+import { h, icon, avatar, toast, playSendSound, fmtTime, fmtDayLabel, fmtDateTime, fmtChatTime, fmtSize, copyText, copyImageBlob, saveBlob, sig, host, shortLink } from "./ui.js";
 
 const $ = (s) => document.querySelector(s);
 const S = {
@@ -19,8 +19,14 @@ const S = {
   box: "inbox",
   code: null,
   sigs: {},
+  waking: false,
+  lastNewId: null,
+  syncCursor: -1,
+  syncTick: 0,
 };
 const thumbs = new Map();
+const blobCache = new Map();
+let popupPort = null;
 
 function show(id) {
   for (const s of document.querySelectorAll(".screen")) s.classList.toggle("hidden", s.id !== id);
@@ -40,6 +46,10 @@ async function boot() {
   $("#signout").append(icon("logout", 16), "Sign out");
 
   setupLogin();
+  // Immediately tell the background worker Beam was clicked & start waking serverless + Neon in parallel
+  try {
+    popupPort = chrome.runtime.connect({ name: "popup" });
+  } catch {}
   const cached = await chrome.storage.local.get([
     "token",
     "user",
@@ -50,8 +60,14 @@ async function boot() {
     "cachedSent",
     "activeFriend",
     "updateAvailable",
+    "lastUpdateCheck",
+    "cursor",
   ]);
   if (!cached.token) return show("v-login");
+
+  // Wake backend right now while we paint the cached UI on frame 1
+  wakeServer();
+  if (typeof cached.cursor === "number") S.syncCursor = cached.cursor;
 
   // Render immediately from cache so opening the popup feels instant (zero black void)
   if (Array.isArray(cached.cachedFriends)) {
@@ -69,11 +85,13 @@ async function boot() {
     S.user = cached.user;
     enter();
   }
-  // Check for newer release quietly in background
-  checkForUpdate().then((info) => {
-    S.update = info;
-    renderUpdateBanner();
-  });
+  // Check for newer release quietly in background (at most once every 6 hours)
+  if (!cached.lastUpdateCheck || Date.now() - cached.lastUpdateCheck > 6 * 60 * 60 * 1000) {
+    checkForUpdate().then((info) => {
+      S.update = info;
+      renderUpdateBanner();
+    });
+  }
 
   // Revalidate with the server in the background
   try {
@@ -247,9 +265,79 @@ function setupMain() {
   renderUpdateBanner();
   renderAll();
   setInterval(() => {
-    if (!document.hidden) refresh();
-  }, 2000);
+    if (!document.hidden) smartTick();
+  }, 3500);
   setInterval(tickCode, 1000);
+}
+
+function setWaking(on) {
+  if (S.waking === on) return;
+  S.waking = on;
+  const st = $("#chat-status");
+  if (!st || !S.chatOpen) return;
+  if (on) {
+    st.textContent = "Waking up…";
+    st.classList.add("waking");
+  } else {
+    st.classList.remove("waking");
+    const f = S.friends.find((x) => x.id === S.to);
+    if (f) updateChatStatus(f);
+  }
+}
+
+function updateChatStatus(f) {
+  const sameLabel = f.name && f.username && f.name.trim().toLowerCase() === f.username.trim().toLowerCase();
+  const st = $("#chat-status");
+  if (!st) return;
+  st.classList.remove("waking");
+  st.textContent = f.online
+    ? sameLabel ? "Online" : `Online · @${f.username}`
+    : sameLabel ? "Offline" : `@${f.username}`;
+}
+
+let smartBusy = false;
+async function smartTick() {
+  if (smartBusy) return;
+  smartBusy = true;
+  try {
+    S.syncTick++;
+    // Full refresh every ~18s (5 ticks); lighter single /sync check in between to save free-tier calls
+    if (S.syncTick % 5 === 0) {
+      await refresh();
+      return;
+    }
+    const qs = new URLSearchParams({
+      since: String(S.syncCursor ?? -1),
+      reqCount: String(S.incoming.length),
+      wait: "0",
+    });
+    const sync = await api("/sync?" + qs);
+    let touched = false;
+    if (Array.isArray(sync.shares) && sync.shares.length) {
+      const seenIds = new Set(sync.shares.map((s) => s.id));
+      S.inbox = [...sync.shares.slice().reverse(), ...S.inbox.filter((s) => !seenIds.has(s.id))].slice(0, 50);
+      chrome.storage.local.set({ cachedInbox: S.inbox, cursor: sync.cursor }).catch(() => {});
+      touched = true;
+      S.lastNewId = sync.shares[sync.shares.length - 1].id;
+    }
+    if (typeof sync.cursor === "number") S.syncCursor = sync.cursor;
+    if (JSON.stringify(sync.calls) !== JSON.stringify(S.calls)) {
+      S.calls = sync.calls;
+      touched = true;
+    }
+    if (Array.isArray(sync.requests) && sync.requests.length !== S.incoming.length) {
+      await refresh();
+      return;
+    }
+    if (touched) {
+      renderAll();
+      if (S.tab === "send" && S.chatOpen && S.to) markRead(S.to);
+    }
+  } catch (e) {
+    if (e.status === 401) location.reload();
+  } finally {
+    smartBusy = false;
+  }
 }
 
 function setTab(t) {
@@ -268,6 +356,7 @@ function setTab(t) {
 }
 
 async function refresh() {
+  const wakeTimer = setTimeout(() => setWaking(true), 1200);
   try {
     const reqs = [
       api("/friends"),
@@ -286,6 +375,7 @@ async function refresh() {
     const serverIds = new Set(sentData.shares.map((x) => x.id));
     S.sent = [...sentData.shares, ...inFlight.filter((p) => !serverIds.has(p.id))];
     S.calls = sync.calls;
+    if (typeof sync.cursor === "number") S.syncCursor = sync.cursor;
     if (S.to && !S.friends.find((x) => x.id === S.to)) {
       S.to = S.friends[0] ? S.friends[0].id : null;
       S.chatOpen = false;
@@ -299,12 +389,16 @@ async function refresh() {
         cachedOutgoing: S.outgoing,
         cachedInbox: S.inbox,
         cachedSent: sentData.shares,
+        cursor: S.syncCursor,
       })
       .catch(() => {});
     renderAll();
     if (S.tab === "send" && S.chatOpen && S.to) markRead(S.to);
   } catch (e) {
     if (e.status === 401) location.reload();
+  } finally {
+    clearTimeout(wakeTimer);
+    setWaking(false);
   }
 }
 
@@ -459,9 +553,7 @@ function renderChatThread(forceScroll) {
   const sameLabel = f.name && f.username && f.name.trim().toLowerCase() === f.username.trim().toLowerCase();
   $("#chat-avatar").replaceChildren(avatar(f, 34, true));
   $("#chat-name").textContent = sameLabel ? "@" + f.username : f.name || "@" + f.username;
-  $("#chat-status").textContent = f.online
-    ? sameLabel ? "Online" : `Online · @${f.username}`
-    : sameLabel ? "Offline" : `@${f.username}`;
+  if (!S.waking) updateChatStatus(f);
 
   const thread = $("#chat-thread");
   const nearBottom = forceScroll || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 90;
@@ -493,6 +585,7 @@ function renderChatThread(forceScroll) {
     prevMine = s.mine;
     thread.append(chatBubble(s, grouped));
   }
+  S.lastNewId = null;
 
   if (nearBottom) {
     requestAnimationFrame(() => {
@@ -501,8 +594,160 @@ function renderChatThread(forceScroll) {
   }
 }
 
+function getThumbUrl(s) {
+  if (thumbs.has(s.id)) return Promise.resolve(thumbs.get(s.id));
+  return fetchBlob(s).then((b) => {
+    const u = URL.createObjectURL(b);
+    thumbs.set(s.id, u);
+    return u;
+  });
+}
+
+let activeLightbox = null;
+function closeImagePreview() {
+  if (!activeLightbox) return;
+  const el = activeLightbox;
+  activeLightbox = null;
+  el.classList.remove("open");
+  document.removeEventListener("keydown", el._escHandler);
+  setTimeout(() => el.remove(), 220);
+}
+
+function openImagePreview(s) {
+  if (activeLightbox) closeImagePreview();
+  const who = s.mine ? "You" : (s.from && (s.from.name || "@" + s.from.username)) || "Photo";
+  const subParts = [fmtDateTime(s.createdAt)];
+  if (s.size) subParts.push(fmtSize(s.size));
+
+  const imgEl = h("img", {
+    class: "lb-img",
+    alt: s.fileName || "image",
+  });
+  let zoomed = false;
+  imgEl.onclick = (e) => {
+    e.stopPropagation();
+    zoomed = !zoomed;
+    if (zoomed) {
+      const rect = imgEl.getBoundingClientRect();
+      const ox = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+      const oy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100;
+      imgEl.style.transformOrigin = `${ox}% ${oy}%`;
+      imgEl.classList.add("zoomed");
+    } else {
+      imgEl.classList.remove("zoomed");
+    }
+  };
+
+  const spinner = h("div", { class: "spin lb-spin" });
+  const stage = h(
+    "div",
+    {
+      class: "lb-stage",
+      onclick: () => closeImagePreview(),
+    },
+    spinner,
+    imgEl,
+  );
+
+  let currentBlob = blobCache.get(s.id) || null;
+  const ensureBlob = async () => {
+    if (currentBlob) return currentBlob;
+    currentBlob = await fetchBlob(s);
+    return currentBlob;
+  };
+
+  const header = h(
+    "div",
+    { class: "lb-head", onclick: (e) => e.stopPropagation() },
+    h(
+      "div",
+      { class: "lb-title" },
+      h("div", { class: "lb-name" }, who),
+      h("div", { class: "lb-sub" }, subParts.join(" · ")),
+    ),
+    h(
+      "button",
+      {
+        class: "lb-close",
+        title: "Close (Esc)",
+        onclick: () => closeImagePreview(),
+      },
+      icon("x", 18),
+    ),
+  );
+
+  const footer = h(
+    "div",
+    { class: "lb-foot", onclick: (e) => e.stopPropagation() },
+    h(
+      "button",
+      {
+        class: "lb-btn",
+        onclick: async () => {
+          try {
+            saveBlob(await ensureBlob(), s.fileName || "image.png");
+            toast("Saved image", "ok");
+          } catch (e) {
+            err(e);
+          }
+        },
+      },
+      icon("download", 15),
+      "Save",
+    ),
+    h(
+      "button",
+      {
+        class: "lb-btn ghost",
+        onclick: () => {
+          const qs = new URLSearchParams({
+            id: s.id,
+            name: s.fileName || "image.png",
+            size: String(s.size || 0),
+          });
+          chrome.tabs.create({ url: chrome.runtime.getURL("photo.html?" + qs.toString()) });
+        },
+      },
+      icon("open", 15),
+      "Open full",
+    ),
+  );
+
+  const caption = s.text ? h("div", { class: "lb-caption", onclick: (e) => e.stopPropagation() }, s.text) : null;
+  const overlay = h("div", { class: "lightbox", role: "dialog", "aria-modal": "true" }, header, stage, caption, footer);
+  overlay._escHandler = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeImagePreview();
+    }
+  };
+  document.addEventListener("keydown", overlay._escHandler);
+  document.body.append(overlay);
+  activeLightbox = overlay;
+
+  requestAnimationFrame(() => overlay.classList.add("open"));
+
+  if (thumbs.has(s.id)) {
+    imgEl.src = thumbs.get(s.id);
+    spinner.remove();
+  } else {
+    getThumbUrl(s)
+      .then((u) => {
+        imgEl.src = u;
+        spinner.remove();
+      })
+      .catch((e) => {
+        spinner.remove();
+        toast("Couldn't load image", "bad");
+        closeImagePreview();
+        err(e);
+      });
+  }
+}
+
 function chatBubble(s, grouped = false) {
   const bubbleBody = [];
+  const isImg = s.kind === "file" && (s.mimeType || "").startsWith("image/");
   const isCard = s.kind !== "text";
   if (s.kind === "text") {
     bubbleBody.push(document.createTextNode(s.text || ""));
@@ -516,25 +761,52 @@ function chatBubble(s, grouped = false) {
         icon("open", 13),
       ),
     );
-  } else {
-    const isImg = (s.mimeType || "").startsWith("image/");
-    if (isImg && s.size < 8 * 1024 * 1024) {
-      const img = h("img", { class: "thumb", alt: s.fileName || "image" });
-      bubbleBody.push(img);
-      if (thumbs.has(s.id)) img.src = thumbs.get(s.id);
-      else
-        fetchBlob(s)
-          .then((b) => {
-            const u = URL.createObjectURL(b);
-            thumbs.set(s.id, u);
-            img.src = u;
-          })
-          .catch(() => img.remove());
+  } else if (isImg) {
+    const imgWrap = h("div", {
+      class: "img-bubble-wrap",
+      title: "Click to preview",
+      onclick: () => {
+        if (!s.pending) openImagePreview(s);
+      },
+    });
+    const img = h("img", { class: "thumb", alt: s.fileName || "image" });
+    imgWrap.append(img);
+    if (s.size) {
+      imgWrap.append(h("span", { class: "img-size-pill" }, fmtSize(s.size)));
     }
+    if (thumbs.has(s.id)) {
+      img.src = thumbs.get(s.id);
+    } else if (s.previewUrl) {
+      img.src = s.previewUrl;
+    } else if (s.size < 12 * 1024 * 1024) {
+      getThumbUrl(s)
+        .then((u) => {
+          img.src = u;
+        })
+        .catch(() => {
+          imgWrap.replaceChildren(
+            h(
+              "div",
+              { class: "linkcard" },
+              icon("file", 16),
+              h("div", { class: "t" }, h("div", { style: "font-weight:600" }, s.fileName || "image"), h("div", { class: "small" }, fmtSize(s.size))),
+            ),
+          );
+        });
+    }
+    bubbleBody.push(imgWrap);
+    if (s.text) bubbleBody.push(h("div", { class: "caption" }, s.text));
+  } else {
     bubbleBody.push(
       h(
         "div",
-        { class: "linkcard" },
+        {
+          class: "linkcard",
+          style: "cursor:pointer",
+          onclick: async () => {
+            if (!s.pending) saveBlob(await fetchBlob(s), s.fileName);
+          },
+        },
         icon("file", 16),
         h("div", { class: "t" }, h("div", { style: "font-weight:600" }, s.fileName || "file"), h("div", { class: "small" }, fmtSize(s.size))),
       ),
@@ -543,21 +815,10 @@ function chatBubble(s, grouped = false) {
   }
 
   const actions = [];
-  if (!s.pending && (s.kind === "text" || s.kind === "link")) {
-    actions.push(h("button", {
-      onclick: async () => {
-        const ok = await copyText(s.text);
-        toast(ok ? "Copied to clipboard" : "Couldn't copy", ok ? "ok" : "bad");
-      },
-    }, "Copy"));
-  }
   if (!s.pending && s.kind === "link") {
     actions.push(h("button", { onclick: () => chrome.tabs.create({ url: s.text }) }, "Open"));
   }
   if (!s.pending && s.kind === "file") {
-    if ((s.mimeType || "").startsWith("image/")) {
-      actions.push(h("button", { onclick: async () => { await copyImageBlob(await fetchBlob(s)); toast("Image copied"); } }, "Copy"));
-    }
     actions.push(h("button", { onclick: async () => saveBlob(await fetchBlob(s), s.fileName) }, "Save"));
   }
   if (!s.pending && !s.failed) {
@@ -622,14 +883,15 @@ function chatBubble(s, grouped = false) {
   }
 
   const stateClass = s.pending ? " pending" : s.failed ? " failed" : "";
+  const isNewClass = S.lastNewId && s.id === S.lastNewId ? " is-new" : "";
   const statusTick = s.mine
     ? h("span", { class: "status-tick" + (s.failed ? " bad" : "") }, s.failed ? "Failed" : s.pending ? "…" : "✓")
     : null;
 
   return h(
     "div",
-    { class: `bubble-row ${s.mine ? "me" : "them"}${grouped ? " grouped" : ""}${stateClass}` },
-    h("div", { class: `bubble ${isCard ? "card-b" : "text-b"}` }, bubbleBody),
+    { class: `bubble-row ${s.mine ? "me" : "them"}${grouped ? " grouped" : ""}${stateClass}${isNewClass}` },
+    h("div", { class: `bubble ${isImg ? "img-b" : isCard ? "card-b" : "text-b"}` }, bubbleBody),
     h(
       "div",
       { class: "bubble-meta" },
@@ -651,10 +913,12 @@ async function postShare({ text, file, toUserId }) {
   if (file) {
     return await uploadFileDirect(target, file, text);
   }
-  const fd = new FormData();
-  fd.set("toUserId", target);
-  if (text) fd.set("text", text);
-  return await api("/shares", { method: "POST", form: fd });
+  // Fast JSON path (skips FormData multipart overhead + uses single DB friend lookup)
+  return await api("/shares", {
+    method: "POST",
+    body: { toUserId: target, text: text || "" },
+    retry: true,
+  });
 }
 
 async function sendAndRefresh({ text, file }) {
@@ -662,8 +926,16 @@ async function sendAndRefresh({ text, file }) {
   const friend = S.friends.find((x) => x.id === target);
   if (!target || !friend) throw new Error("Pick a friend first");
 
+  // Play crisp Apple-style send pop instantly on gesture (0ms latency)
+  playSendSound();
+
+  // Notify background worker that Beam is actively sending (keeps reply polling snappy)
+  chrome.runtime.sendMessage({ type: "wake" }).catch(() => {});
+
   // WhatsApp-style optimistic bubble — appears in 0 ms!
   const tmpId = "tmp-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+  const isImgFile = Boolean(file && (file.type || "").startsWith("image/"));
+  const previewUrl = isImgFile ? URL.createObjectURL(file) : null;
   const kind = file ? "file" : /^https?:\/\/\S+$/i.test((text || "").trim()) ? "link" : "text";
   const tmpShare = {
     id: tmpId,
@@ -673,22 +945,28 @@ async function sendAndRefresh({ text, file }) {
     fileName: file ? file.name || "file" : null,
     mimeType: file ? file.type || "application/octet-stream" : null,
     size: file ? file.size : 0,
+    previewUrl,
     read: true,
     pending: true,
     createdAt: new Date().toISOString(),
     from: S.user,
     to: friend,
   };
+  S.lastNewId = tmpId;
   S.sent = [tmpShare, ...S.sent];
   S.sigs.chatThread = null;
   S.sigs.chatList = null;
-  S.sigs.inbox = null;
+  if (file || kind === "link") S.sigs.inbox = null;
   renderAll();
-  if (S.chatOpen) renderChatThread(true);
+  if (S.chatOpen) {
+    const thread = $("#chat-thread");
+    if (thread) requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+  }
 
   try {
     const res = await postShare({ text, file, toUserId: target });
     if (res && res.share) {
+      if (previewUrl) thumbs.set(res.share.id, previewUrl);
       S.sent = [res.share, ...S.sent.filter((x) => x.id !== tmpId && x.id !== res.share.id)];
       chrome.storage.local.set({ cachedSent: S.sent.filter((x) => !x.pending) }).catch(() => {});
     } else {
@@ -697,7 +975,7 @@ async function sendAndRefresh({ text, file }) {
     }
     S.sigs.chatThread = null;
     S.sigs.chatList = null;
-    S.sigs.inbox = null;
+    if (file || kind === "link") S.sigs.inbox = null;
     renderAll();
   } catch (e) {
     S.sent = S.sent.map((x) => (x.id === tmpId ? { ...x, pending: false, failed: true } : x));
@@ -711,6 +989,8 @@ function renderFiles() {
   const box = $("#files");
   box.replaceChildren();
   box.classList.toggle("hidden", !S.files.length);
+  const sendBtn = $("#send");
+  if (sendBtn) sendBtn.classList.toggle("ready", Boolean($("#msg")?.value.trim() || S.files.length));
   S.files.forEach((f, i) =>
     box.append(
       h(
@@ -792,6 +1072,11 @@ function setupSend() {
     if (f) startScreen(f);
   };
 
+  const updateSendBtnState = () => {
+    const hasContent = Boolean($("#msg").value.trim() || S.files.length);
+    $("#send").classList.toggle("ready", hasContent);
+  };
+
   const send = async () => {
     const text = $("#msg").value.trim();
     const files = S.files.slice();
@@ -801,6 +1086,7 @@ function setupSend() {
     $("#msg").style.height = "";
     S.files = [];
     renderFiles();
+    updateSendBtnState();
 
     if (files.length) {
       let first = true;
@@ -817,7 +1103,9 @@ function setupSend() {
   msgEl.addEventListener("input", () => {
     msgEl.style.height = "auto";
     msgEl.style.height = Math.min(msgEl.scrollHeight, 92) + "px";
+    updateSendBtnState();
   });
+  updateSendBtnState();
   msgEl.onkeydown = (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -896,8 +1184,15 @@ async function markRead(fromUserId) {
 }
 
 async function fetchBlob(share) {
+  if (blobCache.has(share.id)) return blobCache.get(share.id);
   const res = await api(`/shares/${share.id}/file`, { raw: true });
-  return await res.blob();
+  const blob = await res.blob();
+  if (blobCache.size > 40) {
+    const first = blobCache.keys().next().value;
+    if (first !== undefined) blobCache.delete(first);
+  }
+  blobCache.set(share.id, blob);
+  return blob;
 }
 
 function renderInbox() {
@@ -958,14 +1253,6 @@ function renderInbox() {
           "div",
           { class: "tile-ov" },
           h("button", {
-            title: "Copy image",
-            onclick: async (e) => {
-              e.stopPropagation();
-              await copyImageBlob(await fetchBlob(s));
-              toast("Image copied", "ok");
-            },
-          }, icon("copy", 12)),
-          h("button", {
             title: "Download",
             onclick: async (e) => {
               e.stopPropagation();
@@ -975,7 +1262,7 @@ function renderInbox() {
           delBtn,
         ),
       );
-      tile.onclick = async () => saveBlob(await fetchBlob(s), s.fileName);
+      tile.onclick = () => openImagePreview(s);
       grid.append(tile);
     }
     box.append(grid);
@@ -1014,7 +1301,11 @@ async function removeVaultShare(s) {
 
 function vaultRow(s) {
   const other = s.mine ? s.to : s.from;
-  const iconBox = h("div", { class: "vault-icon" });
+  const iconBox = h("div", {
+    class: "vault-icon",
+    style: isImg ? "cursor:zoom-in" : "",
+    onclick: isImg ? () => openImagePreview(s) : null,
+  });
   const isImg = s.kind === "file" && (s.mimeType || "").startsWith("image/");
 
   if (isImg && s.size < 8 * 1024 * 1024) {

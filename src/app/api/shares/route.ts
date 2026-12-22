@@ -4,12 +4,32 @@ import path from "path";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { shares } from "@/db/schema";
-import { areFriends, authenticate, fail, json, rateLimit } from "@/lib/server";
+import { authenticate, fail, getFriendUser, json, publicUser, rateLimit } from "@/lib/server";
 import { formatCloudinaryPath, isCloudinaryConfigured, uploadToCloudinary } from "@/lib/cloudinary";
 import { MAX_FILE_BYTES, serializeShares, UPLOAD_DIR } from "@/lib/shares";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+function serializeSingleShare(
+  r: typeof shares.$inferSelect,
+  fromUser: Parameters<typeof publicUser>[0],
+  toUser: Parameters<typeof publicUser>[0],
+) {
+  return {
+    id: r.id,
+    seq: r.seq,
+    kind: r.kind,
+    text: r.text,
+    fileName: r.fileName,
+    mimeType: r.mimeType,
+    size: r.size,
+    read: !!r.readAt,
+    createdAt: r.createdAt,
+    from: publicUser(fromUser),
+    to: publicUser(toUser),
+  };
+}
 
 export async function GET(req: Request) {
   const me = await authenticate(req);
@@ -49,31 +69,41 @@ export async function POST(req: Request) {
     };
     const toUserId = String(body.toUserId || "");
     if (!toUserId) return fail("Pick a friend first");
-    if (!(await areFriends(me.id, toUserId))) return fail("You can only send to friends", 403);
+    const friend = await getFriendUser(me.id, toUserId);
+    if (!friend) return fail("You can only send to friends", 403);
 
     const c = body.cloudinary;
-    if (!c || !c.publicId || !c.secureUrl || !/^https:\/\/res\.cloudinary\.com\//.test(c.secureUrl)) {
-      return fail("Invalid upload metadata", 400);
+    if (c) {
+      if (!c.publicId || !c.secureUrl || !/^https:\/\/res\.cloudinary\.com\//.test(c.secureUrl)) {
+        return fail("Invalid upload metadata", 400);
+      }
+      const size = Math.max(0, Number(c.size || 0));
+      if (size > MAX_FILE_BYTES) return fail("Files are limited to 25 MB", 413);
+      const resourceType = c.resourceType === "image" || c.resourceType === "video" ? c.resourceType : "raw";
+      const row = (
+        await db
+          .insert(shares)
+          .values({
+            fromUserId: me.id,
+            toUserId,
+            kind: "file",
+            text: (body.text || "").trim().slice(0, 500) || null,
+            fileName: (c.fileName || "file").slice(0, 200),
+            mimeType: c.mimeType || "application/octet-stream",
+            size,
+            filePath: formatCloudinaryPath(resourceType, c.publicId, c.secureUrl),
+          })
+          .returning()
+      )[0];
+      return json({ share: serializeSingleShare(row, me, friend) });
     }
-    const size = Math.max(0, Number(c.size || 0));
-    if (size > MAX_FILE_BYTES) return fail("Files are limited to 25 MB", 413);
-    const resourceType = c.resourceType === "image" || c.resourceType === "video" ? c.resourceType : "raw";
-    const row = (
-      await db
-        .insert(shares)
-        .values({
-          fromUserId: me.id,
-          toUserId,
-          kind: "file",
-          text: (body.text || "").trim().slice(0, 500) || null,
-          fileName: (c.fileName || "file").slice(0, 200),
-          mimeType: c.mimeType || "application/octet-stream",
-          size,
-          filePath: formatCloudinaryPath(resourceType, c.publicId, c.secureUrl),
-        })
-        .returning()
-    )[0];
-    return json({ share: (await serializeShares([row]))[0] });
+
+    const text = String(body.text || "").trim();
+    if (!text) return fail("Nothing to send");
+    if (text.length > 20000) return fail("Text is too long");
+    const kind = /^https?:\/\/\S+$/i.test(text) ? "link" : "text";
+    const row = (await db.insert(shares).values({ fromUserId: me.id, toUserId, kind, text }).returning())[0];
+    return json({ share: serializeSingleShare(row, me, friend) });
   }
 
   let form: FormData;
@@ -84,7 +114,8 @@ export async function POST(req: Request) {
   }
   const toUserId = String(form.get("toUserId") || "");
   if (!toUserId) return fail("Pick a friend first");
-  if (!(await areFriends(me.id, toUserId))) return fail("You can only send to friends", 403);
+  const friend = await getFriendUser(me.id, toUserId);
+  if (!friend) return fail("You can only send to friends", 403);
 
   const file = form.get("file");
   const textRaw = String(form.get("text") || "");
@@ -121,7 +152,7 @@ export async function POST(req: Request) {
         })
         .returning()
     )[0];
-    return json({ share: (await serializeShares([row]))[0] });
+    return json({ share: serializeSingleShare(row, me, friend) });
   }
 
   const text = textRaw.trim();
@@ -129,5 +160,5 @@ export async function POST(req: Request) {
   if (text.length > 20000) return fail("Text is too long");
   const kind = /^https?:\/\/\S+$/i.test(text) ? "link" : "text";
   const row = (await db.insert(shares).values({ fromUserId: me.id, toUserId, kind, text }).returning())[0];
-  return json({ share: (await serializeShares([row]))[0] });
+  return json({ share: serializeSingleShare(row, me, friend) });
 }

@@ -37,14 +37,14 @@ export async function authenticate(req: Request): Promise<User | null> {
     .limit(1);
   const user = rows[0]?.user;
   if (!user) return null;
-  if (Date.now() - user.lastSeen.getTime() > 8000) {
+  if (Date.now() - user.lastSeen.getTime() > 30_000) {
     await db.update(users).set({ lastSeen: new Date() }).where(eq(users.id, user.id));
     user.lastSeen = new Date();
   }
   return user;
 }
 
-export const ONLINE_WINDOW_MS = 60_000;
+export const ONLINE_WINDOW_MS = 90_000;
 
 export function publicUser(u: User, opts: { email?: boolean } = {}) {
   return {
@@ -72,6 +72,25 @@ export async function areFriends(a: string, b: string) {
     )
     .limit(1);
   return rows.length > 0;
+}
+
+/** Single-query check that returns the recipient user only if an accepted friendship exists. */
+export async function getFriendUser(meId: string, targetId: string): Promise<User | null> {
+  const rows = await db
+    .select({ user: users })
+    .from(friendships)
+    .innerJoin(users, eq(users.id, targetId))
+    .where(
+      and(
+        eq(friendships.status, "accepted"),
+        or(
+          and(eq(friendships.requesterId, meId), eq(friendships.addresseeId, targetId)),
+          and(eq(friendships.requesterId, targetId), eq(friendships.addresseeId, meId)),
+        ),
+      ),
+    )
+    .limit(1);
+  return rows[0]?.user ?? null;
 }
 
 export const USERNAME_RE = /^[a-z0-9_.]{3,20}$/;

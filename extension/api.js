@@ -39,8 +39,25 @@ export async function setExtensionBadge(n) {
   chrome.action.setBadgeText({ text });
 }
 
+let lastWakePing = 0;
+let wakePromise = null;
+
+/** Lightweight fire-and-forget wake ping for serverless + Neon scale-to-zero. */
+export function wakeServer(force = false) {
+  const now = Date.now();
+  if (!force && now - lastWakePing < 12_000) return wakePromise || Promise.resolve(true);
+  lastWakePing = now;
+  wakePromise = fetch(API_BASE + "/api/health", { cache: "no-store", priority: "high" })
+    .then((r) => r.ok)
+    .catch(() => false)
+    .finally(() => {
+      wakePromise = null;
+    });
+  return wakePromise;
+}
+
 export async function api(path, opts = {}) {
-  const { method = "GET", body, form, raw } = opts;
+  const { method = "GET", body, form, raw, retry = false } = opts;
   const { token } = await chrome.storage.local.get("token");
   const headers = {};
   if (token) headers.Authorization = "Bearer " + token;
@@ -51,12 +68,24 @@ export async function api(path, opts = {}) {
     payload = JSON.stringify(body);
   }
   let res;
-  try {
-    res = await fetch(API_BASE + "/api" + path, { method, headers, body: payload });
-  } catch {
-    const e = new Error("Can't reach the Beam server");
-    e.status = 0;
-    throw e;
+  const maxAttempts = retry ? 2 : 1;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      res = await fetch(API_BASE + "/api" + path, { method, headers, body: payload });
+      if (attempt < maxAttempts - 1 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        await new Promise((r) => setTimeout(r, 650));
+        continue;
+      }
+      break;
+    } catch {
+      if (attempt < maxAttempts - 1) {
+        await new Promise((r) => setTimeout(r, 650));
+        continue;
+      }
+      const e = new Error("Can't reach the Beam server");
+      e.status = 0;
+      throw e;
+    }
   }
   if (raw && res.ok) return res;
   const data = await res.json().catch(() => ({}));

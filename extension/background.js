@@ -1,16 +1,36 @@
-import { api, signIn, signInOtherGoogleAccount, setExtensionBadge, checkForUpdate } from "./api.js";
+import { api, signIn, signInOtherGoogleAccount, setExtensionBadge, checkForUpdate, wakeServer } from "./api.js";
 
 const ICON = "icons/icon128.png";
 let looping = false;
 let menuSig = "";
 let creatingOffscreen = null;
 let isIdle = false;
-const ACTIVE_POLL_MS = 15_000; // 5x fewer Vercel/Neon calls than 3s while keeping alerts fast
+let popupOpenCount = 0;
+
+// Smart free-tier adaptive polling:
+// - 0 to 5 min after Beam use/send/receive: 12s (snappy real-time replies)
+// - 5 to 20 min after Beam use/send/receive: 60s (low-cost warm standby)
+// - >20 min or PC idle/locked: sleep (0 server calls so Neon scales to zero)
+const ACTIVE_WINDOW_MS = 5 * 60 * 1000;
+const STANDBY_WINDOW_MS = 20 * 60 * 1000;
+const ACTIVE_POLL_MS = 12_000;
+const STANDBY_POLL_MS = 60_000;
 const ERROR_BACKOFF_MS = 60_000;
-const IDLE_THRESHOLD_SEC = 5 * 60; // Let Neon scale to zero after 5 min of no PC activity
+const IDLE_THRESHOLD_SEC = 5 * 60;
 const linkByNotif = new Map();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function touchBeamActivity() {
+  await chrome.storage.local.set({ lastBeamUse: Date.now() });
+}
+
+async function getPollDelay() {
+  const { lastBeamUse = 0 } = await chrome.storage.local.get("lastBeamUse");
+  const age = Date.now() - lastBeamUse;
+  if (!lastBeamUse || age > STANDBY_WINDOW_MS) return null; // Deep sleep — let Neon stay at zero
+  return age <= ACTIVE_WINDOW_MS ? ACTIVE_POLL_MS : STANDBY_POLL_MS;
+}
 
 async function checkIdleState() {
   if (!chrome.idle?.queryState) return false;
@@ -41,7 +61,7 @@ async function ensureOffscreen() {
   creatingOffscreen = chrome.offscreen.createDocument({
     url: "offscreen.html",
     reasons: ["AUDIO_PLAYBACK"],
-    justification: "Play a subtle notification tone when a new Beam message arrives.",
+    justification: "Play subtle notification tones when Beam messages are sent or received.",
   });
   try {
     await creatingOffscreen;
@@ -53,12 +73,12 @@ async function ensureOffscreen() {
   }
 }
 
-async function playTone() {
+async function playTone(kind = "receive") {
   const ok = await ensureOffscreen();
   if (!ok) return;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await chrome.runtime.sendMessage({ type: "play-tone" });
+      const res = await chrome.runtime.sendMessage({ type: "play-tone", kind });
       if (res && res.ok) return;
     } catch {}
     await sleep(140);
@@ -70,7 +90,7 @@ async function notifyUpdateIfNeeded() {
     "lastUpdateCheck",
     "notifiedVersion",
   ]);
-  if (Date.now() - lastUpdateCheck < 30 * 60 * 1000) return;
+  if (Date.now() - lastUpdateCheck < 60 * 60 * 1000) return;
   const info = await checkForUpdate();
   if (info && info.version !== notifiedVersion) {
     await chrome.storage.local.set({ notifiedVersion: info.version });
@@ -99,11 +119,13 @@ const who = (u) => (u && (u.name || (u.username ? "@" + u.username : ""))) || "A
 
 /* ---------- context menu: "Send with Beam" ---------- */
 async function refreshMenus(force) {
-  const { token } = await chrome.storage.local.get("token");
-  let friends = [];
-  if (token) {
+  const { token, cachedFriends = [] } = await chrome.storage.local.get(["token", "cachedFriends"]);
+  let friends = Array.isArray(cachedFriends) ? cachedFriends : [];
+  // Only hit the network for menus when forced or cache is empty (keeps idle usage at zero)
+  if (token && (force || !friends.length)) {
     try {
       friends = (await api("/friends")).friends;
+      await chrome.storage.local.set({ cachedFriends: friends });
     } catch {}
   }
   const s = JSON.stringify(friends.map((f) => f.id + f.username)) + !!token;
@@ -126,44 +148,63 @@ async function refreshMenus(force) {
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const id = String(info.menuItemId);
   if (!id.startsWith("friend:")) return;
-  const form = new FormData();
-  form.set("toUserId", id.slice(7));
+  const toUserId = id.slice(7);
+
+  // User explicitly sent from Beam -> wake backend & enter active window immediately
+  touchBeamActivity();
+  wakeServer();
+
   let label = "link";
+  let payload;
   if (info.mediaType === "image" && info.srcUrl) {
     try {
       const blob = await (await fetch(info.srcUrl)).blob();
       const ext = (blob.type.split("/")[1] || "png").split("+")[0];
+      const form = new FormData();
+      form.set("toUserId", toUserId);
       form.set("file", blob, "image." + ext);
+      payload = { form };
       label = "image";
     } catch {
-      form.set("text", info.srcUrl);
+      payload = { body: { toUserId, text: info.srcUrl } };
     }
-  } else if (info.linkUrl) form.set("text", info.linkUrl);
-  else if (info.selectionText) {
-    form.set("text", info.selectionText);
+  } else if (info.linkUrl) {
+    payload = { body: { toUserId, text: info.linkUrl } };
+  } else if (info.selectionText) {
+    payload = { body: { toUserId, text: info.selectionText } };
     label = "text";
-  } else form.set("text", info.pageUrl || (tab && tab.url) || "");
+  } else {
+    payload = { body: { toUserId, text: info.pageUrl || (tab && tab.url) || "" } };
+  }
+
   try {
-    const res = await api("/shares", { method: "POST", form });
+    const res = await api("/shares", { method: "POST", retry: true, ...payload });
     if (res && res.share) {
       const { cachedSent = [] } = await chrome.storage.local.get("cachedSent");
       const next = [res.share, ...cachedSent.filter((s) => s.id !== res.share.id)].slice(0, 50);
       await chrome.storage.local.set({ cachedSent: next });
     }
+    playTone("send");
     notify("sent:" + Date.now(), "Sent with Beam", "Your " + label + " is on its way.", { priority: 0 });
+    loop();
   } catch (e) {
     notify("fail:" + Date.now(), "Couldn't send", e.message, { priority: 0 });
   }
 });
 
-/* ---------- event loop (smart free-tier polling) ---------- */
+/* ---------- event loop (smart on-demand free-tier polling) ---------- */
 async function loop() {
   if (looping) return;
   looping = true;
   let tick = 0;
   try {
     while (true) {
-      if (await checkIdleState()) break; // Pause so Neon scales to zero when away
+      // If the popup is open, it already runs live sync directly — avoid duplicate requests
+      if (popupOpenCount > 0) break;
+      if (await checkIdleState()) break;
+      const delay = await getPollDelay();
+      if (delay === null) break; // Deep sleep: user hasn't used Beam in >20m
+
       const st = await chrome.storage.local.get(["token", "cursor", "reqCount", "prevUnread"]);
       if (!st.token) break;
       const started = Date.now();
@@ -189,7 +230,7 @@ async function loop() {
       let shouldChime = false;
       const list = data.shares;
       if (list.length) {
-        // Push newly received shares directly into cache so any open popup renders them immediately
+        await touchBeamActivity(); // Stay snappy during active conversations
         const { cachedInbox = [] } = await chrome.storage.local.get("cachedInbox");
         const seenIds = new Set(list.map((s) => s.id));
         const nextInbox = [...list.slice().reverse(), ...cachedInbox.filter((s) => !seenIds.has(s.id))].slice(0, 50);
@@ -211,6 +252,7 @@ async function loop() {
       // incoming screen shares
       for (const c of data.calls) {
         shouldChime = true;
+        await touchBeamActivity();
         seen.push(c.id);
         notify("call:" + c.id, `${who(c.from)} wants to share their screen`, "Click to watch", {
           requireInteraction: true,
@@ -235,16 +277,15 @@ async function loop() {
 
       await chrome.storage.local.set({ reqCount: data.requests.length, prevUnread: data.unread });
 
-      if (shouldChime) playTone();
+      if (shouldChime) playTone("receive");
 
       setExtensionBadge(data.unread + data.requests.length);
 
-      if (tick % 10 === 0) refreshMenus(false);
-      if (tick % 120 === 0) notifyUpdateIfNeeded();
       tick++;
-
+      const nextDelay = await getPollDelay();
+      if (nextDelay === null) break;
       const elapsed = Date.now() - started;
-      if (elapsed < ACTIVE_POLL_MS) await sleep(ACTIVE_POLL_MS - elapsed);
+      if (elapsed < nextDelay) await sleep(nextDelay - elapsed);
     }
   } finally {
     looping = false;
@@ -252,11 +293,13 @@ async function loop() {
 }
 
 function openWatch(callId) {
+  touchBeamActivity();
   chrome.tabs.create({ url: chrome.runtime.getURL("view.html?call=" + callId) });
 }
 
 chrome.notifications.onClicked.addListener((id) => {
   chrome.notifications.clear(id);
+  touchBeamActivity();
   if (id.startsWith("call:")) return openWatch(id.slice(5));
   if (linkByNotif.has(id)) return chrome.tabs.create({ url: linkByNotif.get(id) });
   chrome.action.openPopup?.().catch(() => {});
@@ -264,6 +307,7 @@ chrome.notifications.onClicked.addListener((id) => {
 
 chrome.notifications.onButtonClicked.addListener(async (id, idx) => {
   chrome.notifications.clear(id);
+  touchBeamActivity();
   if (!id.startsWith("call:")) return;
   const callId = id.slice(5);
   if (idx === 0) openWatch(callId);
@@ -274,33 +318,57 @@ chrome.notifications.onButtonClicked.addListener(async (id, idx) => {
   }
 });
 
+// Gentle local check every 1m (costs zero server calls when sleeping >20m)
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === "wake" && !isIdle) loop();
+  if (a.name === "wake" && !isIdle && popupOpenCount === 0) {
+    getPollDelay().then((delay) => {
+      if (delay !== null) loop();
+    });
+  }
 });
 
 if (chrome.idle?.onStateChanged) {
   chrome.idle.setDetectionInterval?.(IDLE_THRESHOLD_SEC);
   chrome.idle.onStateChanged.addListener((state) => {
     isIdle = state === "idle" || state === "locked";
-    if (state === "active") loop();
+    if (state === "active" && popupOpenCount === 0) {
+      getPollDelay().then((delay) => {
+        if (delay !== null) loop();
+      });
+    }
   });
 }
+
+// Track open popup cleanly so background doesn't double-poll, and start active window on close
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "popup") return;
+  popupOpenCount++;
+  touchBeamActivity();
+  wakeServer();
+  port.onDisconnect.addListener(() => {
+    popupOpenCount = Math.max(0, popupOpenCount - 1);
+    touchBeamActivity();
+    if (popupOpenCount === 0) loop();
+  });
+});
 
 function boot() {
-  chrome.alarms.create("wake", { periodInMinutes: 0.5 });
-  refreshMenus(true);
-  notifyUpdateIfNeeded();
-  checkIdleState().then((idle) => {
-    if (!idle) loop();
-  });
+  chrome.alarms.create("wake", { periodInMinutes: 1 });
+  refreshMenus(false);
 }
 
-chrome.runtime.onInstalled.addListener(boot);
+chrome.runtime.onInstalled.addListener(() => {
+  boot();
+  touchBeamActivity();
+  notifyUpdateIfNeeded();
+});
 chrome.runtime.onStartup.addListener(boot);
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === "login") {
     (async () => {
       try {
+        touchBeamActivity();
+        wakeServer();
         const user = msg.otherAccount
           ? await signInOtherGoogleAccount()
           : await signIn(msg.manualEmail, { switchAccount: Boolean(msg.switchAccount) });
@@ -315,11 +383,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg && msg.type === "wake") {
-    refreshMenus(true);
-    loop();
+    touchBeamActivity();
+    if (msg.forcePing) wakeServer(true);
+    if (msg.refreshMenus) refreshMenus(true);
+    if (msg.checkUpdates) notifyUpdateIfNeeded();
+    if (popupOpenCount === 0) loop();
+  }
+  if (msg && msg.type === "play-send-tone") {
+    playTone("send");
   }
   if (msg && msg.type === "test-notification") {
-    playTone();
+    playTone("receive");
     notify("test:" + Date.now(), "Beam notifications work", "You'll hear this chime when friends message you.");
   }
   if (msg && msg.type === "menus") refreshMenus(true);
@@ -327,9 +401,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area === "local" && ch.token) {
     refreshMenus(true);
-    if (ch.token.newValue) loop();
+    if (ch.token.newValue) {
+      touchBeamActivity();
+      if (popupOpenCount === 0) loop();
+    }
   }
 });
 
-// service worker may have been restarted by an alarm/event
-loop();
+// On SW restart, only resume polling if the user was recently active in Beam
+getPollDelay().then((delay) => {
+  if (delay !== null && popupOpenCount === 0) loop();
+});

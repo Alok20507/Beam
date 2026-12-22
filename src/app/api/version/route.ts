@@ -11,6 +11,6 @@ export async function GET(req: Request) {
     version,
     downloadUrl: `${origin}/api/extension/download`,
     pageUrl: origin,
-    notes: "Meet-style screen share controls (mic mute, switch screen, invite friends, presenter handoff), cleaner Shared photo grid, minimal Profile, green Apple toasts, and widescreen website.",
+    notes: "WhatsApp-style image preview lightbox, removed Copy from chat options, faster JSON text sending, Apple-style send pop sound, smart on-demand backend wake-up, and refined macOS/iOS polish.",
   });
 }

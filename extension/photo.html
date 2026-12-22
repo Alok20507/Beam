@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Photo — Beam</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="page viewer" style="padding:0;gap:0;justify-content:stretch;align-items:stretch">
+  <div class="lb-head" style="padding:14px 20px;border-bottom:1px solid rgba(255,255,255,0.08)">
+    <div class="lb-title" style="text-align:left">
+      <div class="lb-name" id="photo-name">Photo</div>
+      <div class="lb-sub" id="photo-sub">Loading…</div>
+    </div>
+    <button id="btn-save" class="lb-btn" disabled>Save</button>
+  </div>
+  <div class="lb-stage" style="padding:20px;height:calc(100vh - 64px)">
+    <div class="spin lb-spin" id="spin"></div>
+    <img id="img" class="lb-img" alt="" style="opacity:0;transform:scale(0.97)" />
+    <div id="err" class="err hidden"></div>
+  </div>
+  <script type="module" src="photo.js"></script>
+</body>
+</html>

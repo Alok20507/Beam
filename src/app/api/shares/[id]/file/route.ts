@@ -28,7 +28,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         "Content-Type": row.mimeType || upstream.headers.get("content-type") || "application/octet-stream",
         "Content-Length": String(data.byteLength),
         "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(row.fileName || "file")}`,
-        "Cache-Control": "no-store",
+        "Cache-Control": "private, max-age=86400, immutable",
       },
     });
   }
@@ -43,7 +43,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       "Content-Type": row.mimeType || "application/octet-stream",
       "Content-Length": String(data.length),
       "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(row.fileName || "file")}`,
-      "Cache-Control": "no-store",
+      "Cache-Control": "private, max-age=86400, immutable",
     },
   });
 }

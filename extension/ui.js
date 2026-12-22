@@ -210,3 +210,47 @@ export function shortLink(url) {
     return String(url || "");
   }
 }
+
+// Instant 0ms Apple-style send pop directly inside the popup gesture context
+let sendAudioCtx = null;
+export function playSendSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sendAudioCtx) sendAudioCtx = new AudioCtx();
+    const c = sendAudioCtx;
+    if (c.state === "suspended") c.resume().catch(() => {});
+
+    const now = c.currentTime + 0.002;
+    const master = c.createGain();
+    master.gain.setValueAtTime(0.75, now);
+    master.connect(c.destination);
+
+    // Subtle upward iMessage pop-whoosh
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(480, now);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.072);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.28, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.105);
+    osc.connect(g);
+    g.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.13);
+
+    // Tiny crystalline overtone tick
+    const ping = c.createOscillator();
+    const pg = c.createGain();
+    ping.type = "triangle";
+    ping.frequency.setValueAtTime(1567.98, now + 0.028);
+    pg.gain.setValueAtTime(0.0001, now + 0.028);
+    pg.gain.exponentialRampToValueAtTime(0.095, now + 0.038);
+    pg.gain.exponentialRampToValueAtTime(0.0001, now + 0.115);
+    ping.connect(pg);
+    pg.connect(master);
+    ping.start(now + 0.028);
+    ping.stop(now + 0.14);
+  } catch {}
+}
